@@ -603,7 +603,7 @@ export default function Header() {
                 <ShoppingBag className="w-5 h-5" />
                 {cart.length > 0 && (
                   <span className="absolute -top-1.5 -right-2 bg-[#8A001A] text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
-                    {cart.reduce((total, item) => total + item.quantity, 0)}
+                    {cart.reduce((total, item) => total + (Number(item?.quantity) || 1), 0)}
                   </span>
                 )}
               </button>
@@ -651,7 +651,7 @@ export default function Header() {
                 <span className="text-[10px] font-dm-sans uppercase tracking-[0.15em] font-bold">Cart</span>
                 {cart.length > 0 && (
                   <span className="absolute top-1 right-3 bg-[#8A001A] text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
-                    {cart.reduce((total, item) => total + item.quantity, 0)}
+                    {cart.reduce((total, item) => total + (Number(item?.quantity) || 1), 0)}
                   </span>
                 )}
               </button>

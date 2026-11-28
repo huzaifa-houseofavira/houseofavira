@@ -458,7 +458,7 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
   /* ── Color variant handlers ── */
   
   /* Variants handlers */
-  const addVariant = () => setVariants(prev => [...prev, { id: Date.now(), name: '', price: price || '', stock: 1 }]);
+  const addVariant = () => setVariants(prev => [...prev, { id: Date.now(), name: '', price: Number(price) || 0, stock: 1 }]);
   const removeVariant = (id) => setVariants(prev => prev.filter(v => v.id !== id));
   const updateVariant = (id, field, value) => setVariants(prev => prev.map(v => v.id === id ? { ...v, [field]: (field === 'price' || field === 'stock' ? Number(value) : value) } : v));
 
@@ -675,7 +675,7 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
         images: finalImageUrls || [],
         sizeChartUrl: finalSizeChartUrl || '',
         sizes: sizes || [],
-        variants: variants || [],
+        variants: (variants || []).map(v => ({ ...v, price: Number(v.price) || 0, stock: Number(v.stock) || 0 })),
         swatches: swatchesArray || [],
         extraColors: swatchesArray.length > 3 ? swatchesArray.length - 3 : 0,
         inStock: inStock !== false,

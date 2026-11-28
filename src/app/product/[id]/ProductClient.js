@@ -59,11 +59,11 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
     await addToCart({
       id: product.id,
       title: product.name,
-      price: product.price,
+      price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: productImage,
       size: selectedSize,
       color: selectedSwatch?.colorName || selectedColor,
-      availableSizes: product.sizes || []
+      availableSizes: Array.isArray(product.sizes) ? product.sizes : []
     });
   };
 
@@ -84,11 +84,11 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
     const success = await addToCart({
       id: product.id,
       title: product.name,
-      price: product.price,
+      price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: productImage,
       size: selectedSize,
       color: selectedSwatch?.colorName || selectedColor,
-      availableSizes: product.sizes || []
+      availableSizes: Array.isArray(product.sizes) ? product.sizes : []
     });
 
     if (success) {

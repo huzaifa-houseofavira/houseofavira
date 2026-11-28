@@ -2,10 +2,9 @@
 
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import { useCartStore } from '@/store/cartStore';
-import { useState, useEffect, useMemo } from 'react';
+import { Component, useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Minus, Plus, ShoppingBag, Trash2, Globe, ChevronDown, Tag, Calculator, Plane, Ship } from 'lucide-react';
-import Image from 'next/image';
 import Link from 'next/link';
 import PriceDisplay from '@/components/PriceDisplay';
 import { useRouter } from 'next/navigation';
@@ -13,8 +12,43 @@ import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
+const parseSafeNumber = (val, fallback = 0) => {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : fallback;
+  if (typeof val === 'string') {
+    const n = Number(val.replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(n) ? n : fallback;
+  }
+  return fallback;
+};
+
+const isValidImageUrl = (url) =>
+  typeof url === 'string' &&
+  (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('/') || url.startsWith('data:image/'));
+
+class CartErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error) {
+    console.error('CartSlideOver render error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback ?? null;
+    }
+    return this.props.children;
+  }
+}
+
 const getCategoryMetrics = (item) => {
-  const catStr = (item.subcategory || item.category || item.title || '').toLowerCase();
+  const catStr = String(item?.subcategory || item?.category || item?.title || item?.name || '').toLowerCase();
 
   // HIGH DUTY items (special warning shown)
   if (catStr.match(/toy|figurine|plush|hello kitty|sanrio|collectible|doll|action figure/)) { 
@@ -68,7 +102,7 @@ const getCategoryMetrics = (item) => {
   return { name: 'General Item', low: 300, high: 600, dutyTag: 'standard' };
 };
 
-export default function CartSlideOver() {
+function CartSlideOverContent() {
   const { cart, isOpen, closeCart, updateQuantity, updateItemSize, removeFromCart, appliedCoupon, discountAmount, applyCoupon, removeCoupon } = useCartStore();
   const [couponCode, setCouponCode] = useState('');
   const [couponMsg, setCouponMsg] = useState({ text: '', type: '' });
@@ -153,18 +187,21 @@ export default function CartSlideOver() {
     }
   };
 
+  const safeCart = useMemo(() => (Array.isArray(cart) ? cart.filter(Boolean) : []), [cart]);
+
   const shippingCosts = useMemo(() => {
-    if (cart.length === 0) return null;
+    if (safeCart.length === 0) return null;
 
     let intlLow = 0;
     let intlHigh = 0;
     let hasHighDuty = false;
     const perItemBreakdown = [];
 
-    cart.forEach(item => {
+    safeCart.forEach((item, idx) => {
       const metrics = getCategoryMetrics(item);
-      const itemLow = metrics.low * item.quantity;
-      const itemHigh = metrics.high * item.quantity;
+      const qty = Number(item.quantity) || 1;
+      const itemLow = metrics.low * qty;
+      const itemHigh = metrics.high * qty;
       
       intlLow += itemLow;
       intlHigh += itemHigh;
@@ -174,9 +211,9 @@ export default function CartSlideOver() {
       }
       
       perItemBreakdown.push({
-        id: item.cartItemId || item.id,
-        name: item.title,
-        quantity: item.quantity,
+        id: item.cartItemId || item.id || idx,
+        name: String(item.title || item.name || 'Item'),
+        quantity: qty,
         metrics: metrics,
         totalLow: itemLow,
         totalHigh: itemHigh
@@ -197,9 +234,9 @@ export default function CartSlideOver() {
       perItemBreakdown,
       hasHighDuty
     };
-  }, [cart]);
+  }, [safeCart]);
 
-  const subtotal = cart.reduce((total, item) => total + (item.price * item.quantity), 0);
+  const subtotal = safeCart.reduce((total, item) => total + (parseSafeNumber(item?.price) * (Number(item?.quantity) || 1)), 0);
 
   const handleApplyCoupon = async () => {
     if (!couponCode.trim()) return;
@@ -250,7 +287,7 @@ export default function CartSlideOver() {
 
             {/* Cart Items */}
             <div className="flex-1 overflow-y-auto px-6 py-6 bg-[#FAFAFA]">
-              {cart.length === 0 ? (
+              {safeCart.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center space-y-4">
                   <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center">
                     <ShoppingBag className="w-8 h-8 text-gray-400" />
@@ -283,13 +320,22 @@ export default function CartSlideOver() {
                     </div>
                   </div>
 
-                  {cart.map((item) => (
-                    <div key={item.cartItemId || item.id} className="flex bg-white rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.03)] border border-gray-100/80 p-5 relative transition-all hover:shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
+                  {safeCart.map((item, idx) => (
+                    <div key={item.cartItemId || item.id || idx} className="flex bg-white rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.03)] border border-gray-100/80 p-5 relative transition-all hover:shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
                       <div className="flex gap-4 w-full">
                         {/* Image */}
                         <div className="relative w-[90px] sm:w-[100px] h-[120px] sm:h-[135px] rounded-xl overflow-hidden bg-[#F5F5F7] flex-shrink-0 border border-gray-100/50 shadow-sm">
-                          {typeof item.image === 'string' && item.image.trim().length > 0 ? (
-                            <Image src={optimizeCloudinaryUrl(item.image, 200)} alt={item.title} fill className="object-cover" />
+                          {isValidImageUrl(item.image) ? (
+                            <img
+                              src={optimizeCloudinaryUrl(item.image, 200)}
+                              alt={String(item.title || item.name || 'Cart Item')}
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                            />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-gray-300"><ShoppingBag className="w-6 h-6" /></div>
                           )}
@@ -300,34 +346,41 @@ export default function CartSlideOver() {
                           <div className="flex justify-between items-start w-full gap-2 sm:gap-3">
                             <div className="flex flex-col gap-2 flex-1 min-w-0">
                               <h3 className="text-[13px] sm:text-[14px] text-gray-900 font-bold leading-snug line-clamp-2 tracking-tight">
-                                {item.title}
+                                {String(item.title || item.name || 'Item')}
                               </h3>
                               <div className="flex items-center gap-2 mt-0.5">
-                                {item.size && (!item.availableSizes || item.availableSizes.length <= 1) ? (
-                                  <span className="text-[11px] font-bold text-gray-600 uppercase bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-md shadow-sm">{item.size}</span>
-                                ) : (item.availableSizes && item.availableSizes.length > 1) ? (
-                                  <div className="relative">
-                                    <select
-                                      value={item.size || ''}
-                                      onChange={(e) => updateItemSize(item.cartItemId || item.id, e.target.value)}
-                                      className="appearance-none border border-gray-200 rounded-md pl-2.5 pr-7 py-1 text-[11px] font-bold text-gray-900 bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer shadow-sm outline-none uppercase tracking-widest"
-                                    >
-                                      {!item.size && <option value="" disabled>SIZE</option>}
-                                      {item.availableSizes.map(s => (
-                                        <option key={s} value={s}>{s}</option>
-                                      ))}
-                                    </select>
-                                    <ChevronDown className="w-3.5 h-3.5 text-gray-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                  </div>
-                                ) : null}
+                                {(() => {
+                                  const sizes = Array.isArray(item.availableSizes) ? item.availableSizes : [];
+                                  if (item.size && sizes.length <= 1) {
+                                    return <span className="text-[11px] font-bold text-gray-600 uppercase bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-md shadow-sm">{String(item.size)}</span>;
+                                  }
+                                  if (sizes.length > 1) {
+                                    return (
+                                      <div className="relative">
+                                        <select
+                                          value={item.size || ''}
+                                          onChange={(e) => updateItemSize(item.cartItemId || item.id, e.target.value)}
+                                          className="appearance-none border border-gray-200 rounded-md pl-2.5 pr-7 py-1 text-[11px] font-bold text-gray-900 bg-gray-50 hover:bg-gray-100 transition-colors cursor-pointer shadow-sm outline-none uppercase tracking-widest"
+                                        >
+                                          {!item.size && <option value="" disabled>SIZE</option>}
+                                          {sizes.map((s, sIdx) => (
+                                            <option key={`${s}-${sIdx}`} value={s}>{String(s)}</option>
+                                          ))}
+                                        </select>
+                                        <ChevronDown className="w-3.5 h-3.5 text-gray-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                      </div>
+                                    );
+                                  }
+                                  return null;
+                                })()}
                                 {item.color && (
-                                  <span className="text-[11px] font-bold text-gray-600 capitalize bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-md shadow-sm">{item.color}</span>
+                                  <span className="text-[11px] font-bold text-gray-600 capitalize bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-md shadow-sm">{String(item.color)}</span>
                                 )}
                               </div>
                             </div>
 
                             <div className="flex flex-col items-end text-right shrink-0">
-                              <p className="text-[16px] font-black text-gray-900 leading-none mt-1 tracking-tight"><PriceDisplay basePrice={item.price || 0} /></p>
+                              <p className="text-[16px] font-black text-gray-900 leading-none mt-1 tracking-tight"><PriceDisplay basePrice={parseSafeNumber(item.price)} /></p>
                             </div>
                           </div>
 
@@ -337,7 +390,7 @@ export default function CartSlideOver() {
                               <button onClick={() => updateQuantity(item.cartItemId || item.id, -1)} className="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-black hover:bg-gray-50 transition-colors">
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
-                              <span className="w-6 text-center text-[13px] font-black text-black">{item.quantity}</span>
+                              <span className="w-6 text-center text-[13px] font-black text-black">{Number(item.quantity) || 1}</span>
                               <button onClick={() => updateQuantity(item.cartItemId || item.id, 1)} className="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-black hover:bg-gray-50 transition-colors">
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -385,7 +438,7 @@ export default function CartSlideOver() {
             </div>
 
             {/* Footer */}
-            {cart.length > 0 && (
+            {safeCart.length > 0 && (
               <div className="border-t border-gray-100 px-6 py-6 bg-white">
                 <div className="space-y-3 mb-6">
                   {/* Shipping Estimator */}
@@ -591,5 +644,37 @@ export default function CartSlideOver() {
         </>
       )}
     </AnimatePresence>
+  );
+}
+
+export default function CartSlideOver() {
+  const isOpen = useCartStore((state) => state.isOpen);
+  const closeCart = useCartStore((state) => state.closeCart);
+
+  return (
+    <CartErrorBoundary
+      fallback={
+        isOpen ? (
+          <div className="fixed inset-0 z-[200] flex justify-end bg-black/40" onClick={closeCart}>
+            <div
+              className="h-full w-full max-w-md bg-white p-6 flex flex-col items-center justify-center text-center shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ShoppingBag className="w-10 h-10 text-gray-400 mb-3" />
+              <h2 className="text-lg font-bold text-black mb-1">Could not display cart</h2>
+              <p className="text-sm text-gray-500 mb-6">Please refresh the page or close to continue shopping.</p>
+              <button
+                onClick={closeCart}
+                className="px-6 py-3 bg-black text-white text-sm font-medium rounded-xl hover:bg-gray-800 transition-colors"
+              >
+                Close Cart
+              </button>
+            </div>
+          </div>
+        ) : null
+      }
+    >
+      <CartSlideOverContent />
+    </CartErrorBoundary>
   );
 }

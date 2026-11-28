@@ -3,6 +3,35 @@ import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot, setDoc, collection, getDocs, query, where } from 'firebase/firestore';
 
+const parsePrice = (val) => {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (typeof val === 'string') {
+    const parsed = Number(val.replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+};
+
+const normalizeCartItem = (item) => {
+  if (!item || typeof item !== 'object') return null;
+  const qty = Number(item.quantity);
+  return {
+    ...item,
+    id: item.id || item.cartItemId || 'unknown',
+    cartItemId: item.cartItemId || `${item.id || 'item'}-${item.size || ''}-${item.color || ''}`,
+    title: typeof item.title === 'string' ? item.title : String(item.title || item.name || 'Item'),
+    price: parsePrice(item.price),
+    quantity: Number.isFinite(qty) && qty > 0 ? Math.floor(qty) : 1,
+    image: typeof item.image === 'string' ? item.image : null,
+    availableSizes: Array.isArray(item.availableSizes) ? item.availableSizes : [],
+  };
+};
+
+const normalizeCart = (rawCart) => {
+  if (!Array.isArray(rawCart)) return [];
+  return rawCart.map(normalizeCartItem).filter(Boolean);
+};
+
 export const useCartStore = create((set, get) => ({
   cart: [],
   isOpen: false,
@@ -32,7 +61,7 @@ export const useCartStore = create((set, get) => ({
           if (docSnap.exists()) {
             const data = docSnap.data();
             set({ 
-              cart: data.cart || [],
+              cart: normalizeCart(data.cart),
               loading: false
             });
             get().recalculateCoupon();
@@ -69,20 +98,21 @@ export const useCartStore = create((set, get) => ({
       // Update quantity
       newCart[existingItemIndex] = {
         ...newCart[existingItemIndex],
-        quantity: newCart[existingItemIndex].quantity + 1
+        price: parsePrice(newCart[existingItemIndex].price),
+        quantity: (Number(newCart[existingItemIndex].quantity) || 1) + 1
       };
     } else {
       // Add new item
       newCart.push({
         cartItemId,
         id: product.id,
-        title: product.title,
-        price: product.price,
-        image: product.image || product.images?.[0] || null,
+        title: String(product.title || product.name || 'Item'),
+        price: parsePrice(product.price),
+        image: typeof (product.image || product.images?.[0]) === 'string' ? (product.image || product.images?.[0]) : null,
         size: product.size || null,
         color: product.color || null,
-        quantity: 1,
-        availableSizes: product.availableSizes || []
+        quantity: Number(product.quantity) > 0 ? Math.floor(Number(product.quantity)) : 1,
+        availableSizes: Array.isArray(product.availableSizes) ? product.availableSizes : []
       });
     }
 
@@ -217,21 +247,23 @@ export const useCartStore = create((set, get) => ({
     const { cart, appliedCoupon } = get();
     if (!appliedCoupon) return;
 
-    const subtotal = cart.reduce((total, item) => total + (item.price * item.quantity), 0);
+    const subtotal = cart.reduce((total, item) => total + (parsePrice(item?.price) * (Number(item?.quantity) || 1)), 0);
+    const minOrderValue = parsePrice(appliedCoupon.minOrderValue);
+    const discountVal = parsePrice(appliedCoupon.discountValue);
     
-    if (appliedCoupon.minOrderValue && subtotal < appliedCoupon.minOrderValue) {
+    if (minOrderValue > 0 && subtotal < minOrderValue) {
       set({ appliedCoupon: null, discountAmount: 0 });
       return;
     }
 
     let discount = 0;
     if (appliedCoupon.discountType === 'percentage') {
-      discount = subtotal * (appliedCoupon.discountValue / 100);
+      discount = subtotal * (discountVal / 100);
     } else {
-      discount = appliedCoupon.discountValue;
+      discount = discountVal;
     }
 
-    set({ discountAmount: discount });
+    set({ discountAmount: Number.isFinite(discount) ? discount : 0 });
   },
 
   applyCoupon: async (code) => {
@@ -245,20 +277,22 @@ export const useCartStore = create((set, get) => ({
 
       const coupon = { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
       const { cart } = get();
-      const subtotal = cart.reduce((total, item) => total + (item.price * item.quantity), 0);
+      const subtotal = cart.reduce((total, item) => total + (parsePrice(item?.price) * (Number(item?.quantity) || 1)), 0);
+      const minOrderValue = parsePrice(coupon.minOrderValue);
+      const discountVal = parsePrice(coupon.discountValue);
       
-      if (coupon.minOrderValue && subtotal < coupon.minOrderValue) {
-        return { success: false, message: `Minimum order value of ₹${coupon.minOrderValue} required.` };
+      if (minOrderValue > 0 && subtotal < minOrderValue) {
+        return { success: false, message: `Minimum order value of ₹${minOrderValue} required.` };
       }
 
       let discount = 0;
       if (coupon.discountType === 'percentage') {
-        discount = subtotal * (coupon.discountValue / 100);
+        discount = subtotal * (discountVal / 100);
       } else {
-        discount = coupon.discountValue;
+        discount = discountVal;
       }
 
-      set({ appliedCoupon: coupon, discountAmount: discount });
+      set({ appliedCoupon: coupon, discountAmount: Number.isFinite(discount) ? discount : 0 });
       return { success: true, message: 'Coupon applied successfully!' };
     } catch (error) {
       console.error("Error applying coupon:", error);

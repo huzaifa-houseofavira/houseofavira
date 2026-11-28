@@ -342,7 +342,7 @@ export default function CartAnalytics() {
                       </td>
                       <td className="px-6 py-4 align-top text-right">
                         <div className="text-sm font-bold text-black bg-gray-100 inline-block px-3 py-1 rounded-full">
-                          ₹{cart.total.toFixed(2)}
+                          ₹{Number(cart.total || 0).toFixed(2)}
                         </div>
                       </td>
                     </tr>

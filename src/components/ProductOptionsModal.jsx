@@ -56,12 +56,12 @@ export default function ProductOptionsModal() {
     const success = await addToCart({
       id: product.id,
       title: product.name || product.title,
-      price: selectedVariant ? selectedVariant.price : product.price,
+      price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: selectedImage,
       color: selectedColor?.colorName || selectedColor?.color || null,
       size: [selectedSize, selectedVariant?.name].filter(Boolean).join(' / ') || null,
-      quantity: quantity,
-      availableSizes: product.sizes || []
+      quantity: Number(quantity) || 1,
+      availableSizes: Array.isArray(product.sizes) ? product.sizes : []
     });
 
     setIsAdding(false);
@@ -80,12 +80,12 @@ export default function ProductOptionsModal() {
     const success = await addToCart({
       id: product.id,
       title: product.name || product.title,
-      price: selectedVariant ? selectedVariant.price : product.price,
+      price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: selectedImage,
       color: selectedColor?.colorName || selectedColor?.color || null,
       size: [selectedSize, selectedVariant?.name].filter(Boolean).join(' / ') || null,
-      quantity: quantity,
-      availableSizes: product.sizes || []
+      quantity: Number(quantity) || 1,
+      availableSizes: Array.isArray(product.sizes) ? product.sizes : []
     });
 
     setIsAdding(false);

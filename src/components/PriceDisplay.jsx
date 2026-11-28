@@ -2,6 +2,17 @@
 
 import { useEffect, useState } from 'react';
 
+function parseSafePrice(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : 0;
+  }
+  if (typeof value === 'string') {
+    const parsed = Number(value.replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
 export default function PriceDisplay({ basePrice, className }) {
   const [mounted, setMounted] = useState(false);
 
@@ -9,13 +20,14 @@ export default function PriceDisplay({ basePrice, className }) {
     setMounted(true);
   }, []);
 
+  const safePrice = parseSafePrice(basePrice);
+
   // To prevent hydration errors, return the base INR price before mount.
   if (!mounted) {
-    return <span className={className}>₹{(basePrice ?? 0).toFixed(2)}</span>;
+    return <span className={className}>₹{safePrice.toFixed(2)}</span>;
   }
 
   let formattedPrice;
-  const safePrice = basePrice ?? 0;
   try {
     formattedPrice = new Intl.NumberFormat('en-IN', {
       style: 'currency',

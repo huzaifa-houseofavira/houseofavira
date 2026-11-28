@@ -125,7 +125,7 @@ export default function ProductList({ onEdit }) {
                   </div>
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap font-medium text-black">
-                  ₹{product.price?.toFixed(2)}
+                  ₹{Number(product.price || 0).toFixed(2)}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap">
                   <div className="flex flex-col">
