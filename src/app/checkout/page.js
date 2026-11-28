@@ -12,6 +12,7 @@ import PriceDisplay from '@/components/PriceDisplay';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useRouter } from 'next/navigation';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
 
 
@@ -340,7 +341,7 @@ export default function CheckoutPage() {
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
       
       <div className="w-full bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-30">
-        <Link href="/" className="flex items-center gap-2 group">
+        <Link prefetch={false} href="/" className="flex items-center gap-2 group">
           <ArrowLeft className="w-4 h-4 text-gray-400 group-hover:text-black transition-colors" />
           <span className="text-xs font-bold uppercase tracking-widest text-gray-500 group-hover:text-black transition-colors">Return to Shop</span>
         </Link>
@@ -484,7 +485,7 @@ export default function CheckoutPage() {
                 <div key={item.cartItemId || item.id} className="flex gap-5">
                   <div className="relative w-24 h-28 shrink-0">
                     <div className="w-full h-full bg-gray-100 rounded-xl overflow-hidden border border-gray-200 relative z-0">
-                      {item.image && <Image src={item.image} alt={item.title} fill className="object-cover" />}
+                      {typeof item.image === 'string' && item.image.trim().length > 0 && <Image src={optimizeCloudinaryUrl(item.image, 200)} alt={item.title} fill className="object-cover" />}
                     </div>
                     <div className="absolute -top-2.5 -right-2.5 w-6 h-6 bg-black text-white text-[11px] font-bold rounded-full flex items-center justify-center z-20 shadow-md border-2 border-white">
                       {item.quantity}

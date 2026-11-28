@@ -15,7 +15,7 @@ export default function NotFound() {
       {/* Grain Overlay */}
       <div 
         className="absolute inset-0 opacity-[0.03] pointer-events-none mix-blend-overlay"
-        style={{ backgroundImage: 'url("https://upload.wikimedia.org/wikipedia/commons/7/76/1k_Dissolve_Noise_Texture.png")' }}
+        style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.25) 1px, transparent 1px)', backgroundSize: '24px 24px' }}
       ></div>
 
       <div className="relative z-10 flex flex-col items-center text-center px-6 max-w-4xl mx-auto">
@@ -65,6 +65,7 @@ export default function NotFound() {
           className="mt-12 flex flex-col sm:flex-row items-center gap-6"
         >
           <Link 
+            prefetch={false}
             href="/"
             className="group relative px-8 py-4 bg-white text-black font-semibold text-sm tracking-[0.2em] uppercase overflow-hidden flex items-center justify-center gap-3 transition-transform hover:scale-[1.02] active:scale-[0.98] w-full sm:w-auto"
           >
@@ -76,6 +77,7 @@ export default function NotFound() {
           </Link>
 
           <Link 
+            prefetch={false}
             href="/catalogue"
             className="group px-8 py-4 bg-transparent border border-white/20 text-white font-semibold text-sm tracking-[0.2em] uppercase hover:bg-white/5 flex items-center justify-center gap-3 transition-all hover:border-white/40 w-full sm:w-auto"
           >

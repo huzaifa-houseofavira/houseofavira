@@ -1,86 +1,27 @@
 'use client';
 
-import React, { useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
-import {
-  createLiquidButton,
-  LiquidButtonEventMap,
-  LiquidButtonHandle,
-  LiquidButtonOptions,
-} from '@avenra/liquid-glass';
+import React, { forwardRef } from 'react';
 
-/**
- * Fully type-safe event handler mapping
- */
-type LiquidButtonEvents = {
-  [K in keyof LiquidButtonEventMap]?: (event: LiquidButtonEventMap[K]) => void;
-};
+type LiquidButtonEvents = Record<string, (event?: unknown) => void>;
 
-export interface LiquidButtonProps extends Omit<
-  React.ButtonHTMLAttributes<HTMLButtonElement>,
-  'onClick'
-> {
+export interface LiquidButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
-  options?: LiquidButtonOptions;
+  options?: Record<string, unknown>;
   events?: LiquidButtonEvents;
 }
 
 export const LiquidButton = forwardRef<HTMLButtonElement, LiquidButtonProps>(
-  ({ label, options, events, ...props }, ref) => {
-    const buttonRef = useRef<HTMLButtonElement>(null);
-    const handleRef = useRef<LiquidButtonHandle | null>(null);
-
-    useImperativeHandle(ref, () => buttonRef.current as HTMLButtonElement);
-
-    /**
-     * Initialize + cleanup lifecycle
-     */
-    useEffect(() => {
-      if (!buttonRef.current) return;
-
-      handleRef.current = createLiquidButton(buttonRef.current, {
-        label,
-        glassThickness: 100,
-        bezelWidth: 12,
-        refractiveIndex: 1.5,
-        profile: "convexSquircle",
-        ...options,
-      });
-
-      return () => {
-        handleRef.current?.destroy();
-        handleRef.current = null;
-      };
-    }, []);
-
-    /**
-     * Sync label updates
-     */
-    useEffect(() => {
-      handleRef.current?.setLabel(label);
-    }, [label]);
-
-    /**
-     * Strictly typed event binding (no unsafe iteration tricks)
-     */
-    useEffect(() => {
-      if (!handleRef.current || !events) return;
-      (Object.keys(events) as (keyof LiquidButtonEventMap)[]).forEach((event) => {
-        const handler = events[event];
-
-        if (handler) {
-          handleRef.current?.on(event, handler as (e: LiquidButtonEventMap[typeof event]) => void);
-        }
-      });
-
-      return () => {
-        if (!handleRef.current || !events) return;
-        (Object.keys(events) as (keyof LiquidButtonEventMap)[]).forEach((event) => {
-          handleRef.current?.off?.(event);
-        });
-      };
-    }, [events]);
-
-    return <button ref={buttonRef} {...props} />;
+  ({ label, options: _options, events: _events, className = '', children, ...props }, ref) => {
+    return (
+      <button
+        ref={ref}
+        {...props}
+        className={`relative overflow-hidden inline-flex items-center justify-center rounded-sm border border-white/25 bg-white/12 hover:bg-white/20 active:scale-[0.99] text-white font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.28)] backdrop-blur-md transition-all duration-200 cursor-pointer disabled:cursor-not-allowed ${className}`}
+      >
+        <span className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent" />
+        <span className="relative z-10">{children ?? label}</span>
+      </button>
+    );
   },
 );
 

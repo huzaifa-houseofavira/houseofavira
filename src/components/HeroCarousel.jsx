@@ -130,7 +130,7 @@ export default function HeroCarousel() {
                 fill
                 sizes="100vw"
                 quality={60}
-                priority={!isMobile && index === 0}
+                loading={index === 0 ? 'eager' : 'lazy'}
                 className="object-cover object-center"
               />
               <div className="absolute inset-0 bg-black/20"></div>

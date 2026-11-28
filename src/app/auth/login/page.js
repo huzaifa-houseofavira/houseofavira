@@ -192,7 +192,7 @@ export default function Login() {
         <h2 className="text-2xl font-serif tracking-tight text-white">Sign in</h2>
         <p className="mt-2 text-sm text-white/70">
           Or{' '}
-          <Link href="/auth/register" className="font-medium text-white underline hover:text-white/80 transition-colors">
+          <Link prefetch={false} href="/auth/register" className="font-medium text-white underline hover:text-white/80 transition-colors">
             create a new account
           </Link>
         </p>

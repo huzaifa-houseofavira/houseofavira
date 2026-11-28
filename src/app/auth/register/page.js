@@ -61,7 +61,7 @@ export default function Register() {
         <h2 className="text-2xl font-serif tracking-tight text-white">Create Account</h2>
         <p className="mt-2 text-sm text-white/70">
           Already have an account?{' '}
-          <Link href="/auth/login" className="font-medium text-white underline hover:text-white/80 transition-colors">
+          <Link prefetch={false} href="/auth/login" className="font-medium text-white underline hover:text-white/80 transition-colors">
             Sign in
           </Link>
         </p>

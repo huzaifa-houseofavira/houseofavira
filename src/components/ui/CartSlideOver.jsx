@@ -109,30 +109,40 @@ export default function CartSlideOver() {
     setIsProcessing(true);
 
     try {
-      // Fetch IP
-      let ip = 'Unknown';
-      try {
-        const ipRes = await fetch('https://api.ipify.org?format=json');
-        const ipData = await ipRes.json();
-        ip = ipData.ip;
-      } catch (e) {
-        console.error('Failed to fetch IP', e);
-      }
+      const logConsent = async () => {
+        let ip = 'Unknown';
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 1000);
+          const ipRes = await fetch('https://api.ipify.org?format=json', { signal: controller.signal });
+          clearTimeout(timer);
+          if (ipRes.ok) {
+            const ipData = await ipRes.json();
+            ip = ipData.ip || 'Unknown';
+          }
+        } catch (e) {
+          // Best-effort telemetry only; never block checkout navigation
+        }
 
-      // Log to Firestore (Best Effort)
-      try {
-        await addDoc(collection(db, 'checkout_consents'), {
-          userId: user?.uid || 'guest',
-          userEmail: user?.email || 'guest',
-          ipAddress: ip,
-          timestamp: serverTimestamp(),
-          agreedToTerms: true,
-        });
-      } catch (firestoreError) {
-        console.error('Failed to log consent to Firestore', firestoreError);
-      }
+        try {
+          await addDoc(collection(db, 'checkout_consents'), {
+            userId: user?.uid || 'guest',
+            userEmail: user?.email || 'guest',
+            ipAddress: ip,
+            timestamp: serverTimestamp(),
+            agreedToTerms: true,
+          });
+        } catch (firestoreError) {
+          console.error('Failed to log consent to Firestore', firestoreError);
+        }
+      };
 
-      // Navigate to checkout
+      // Do not stall checkout in mobile/Instagram in-app browsers if network/telemetry is slow
+      await Promise.race([
+        logConsent(),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
+
       closeCart();
       router.push('/checkout');
     } catch (error) {
@@ -278,7 +288,7 @@ export default function CartSlideOver() {
                       <div className="flex gap-4 w-full">
                         {/* Image */}
                         <div className="relative w-[90px] sm:w-[100px] h-[120px] sm:h-[135px] rounded-xl overflow-hidden bg-[#F5F5F7] flex-shrink-0 border border-gray-100/50 shadow-sm">
-                          {item.image ? (
+                          {typeof item.image === 'string' && item.image.trim().length > 0 ? (
                             <Image src={optimizeCloudinaryUrl(item.image, 200)} alt={item.title} fill className="object-cover" />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-gray-300"><ShoppingBag className="w-6 h-6" /></div>

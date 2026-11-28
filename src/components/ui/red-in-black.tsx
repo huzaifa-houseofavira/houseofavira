@@ -314,8 +314,15 @@ export function ShaderBackground({ className }: { className?: string }) {
     const pendingRelease = pendingContextReleases.get(canvas)
     if (pendingRelease !== undefined) window.clearTimeout(pendingRelease)
     pendingContextReleases.delete(canvas)
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
+    const isInAppWebView = /Instagram|FBAN|FBAV|FB_IAB|Line\/|Snapchat|BytedanceWebview|musical_ly|\bwv\b/i.test(ua)
+    if (isInAppWebView) return
     const gl = canvas.getContext("webgl", { antialias: false })
     if (!gl) return
+    const onContextLost = (e: Event) => {
+      e.preventDefault()
+    }
+    canvas.addEventListener("webglcontextlost", onContextLost)
 
     const compile = (type: number, src: string) => {
       const s = gl.createShader(type)!
@@ -565,6 +572,7 @@ export function ShaderBackground({ className }: { className?: string }) {
           onPointerLeave,
         )
       }
+      canvas.removeEventListener("webglcontextlost", onContextLost)
       gl.deleteBuffer(buf)
       gl.deleteProgram(program)
       const releaseTimer = window.setTimeout(() => {
@@ -579,6 +587,15 @@ export function ShaderBackground({ className }: { className?: string }) {
   }, [])
 
   return (
-    <canvas ref={canvasRef} className={className} style={{ display: "block", width: "100%", height: "100%" }} />
+    <canvas
+      ref={canvasRef}
+      className={className}
+      style={{
+        display: "block",
+        width: "100%",
+        height: "100%",
+        background: "radial-gradient(ellipse at top left, #3d2c8d 0%, #120428 45%, #02010a 100%)",
+      }}
+    />
   )
 }
