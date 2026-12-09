@@ -326,6 +326,7 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
   const [sizes, setSizes] = useState([]);
   const [sizeInput, setSizeInput] = useState('');
   const [colors, setColors] = useState([]);
+  const [mediaPickerVariantId, setMediaPickerVariantId] = useState(null);
   const [variants, setVariants] = useState([]);
   const [inStock, setInStock] = useState(true);
   const [bestSeller, setBestSeller] = useState(false);
@@ -604,6 +605,10 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
       for (let i = 0; i < colors.length; i++) {
         const variant = colors[i];
         let vUrl = variant.imageUrl || '';
+        if (variant.mediaItemId) {
+          const matchedMedia = updatedItems.find(m => m.id === variant.mediaItemId);
+          if (matchedMedia) vUrl = matchedMedia.uploadedUrl || matchedMedia.src;
+        }
         if (variant.imageFile) {
           const vForm = new FormData();
           vForm.append('image', variant.imageFile);
@@ -619,11 +624,11 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
         });
       }
 
-      // 4. Delete removed existing images from Cloudinary
+      // 4. Delete removed existing images from Firebase Storage (unless referenced by a swatch)
       if (initialProduct) {
         const originalImages = initialProduct.images || [initialProduct.imageUrl].filter(Boolean);
         const keptUrls = updatedItems.filter(x => x.type === 'existing').map(x => x.src);
-        const imagesToDelete = originalImages.filter(img => !keptUrls.includes(img));
+        const imagesToDelete = originalImages.filter(img => !keptUrls.includes(img) && !swatchesArray.some(s => s.imageUrl === img));
         for (const imgUrl of imagesToDelete) {
           await deleteImageFromCloudinary(imgUrl).catch(console.error);
         }
@@ -903,22 +908,27 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
                       <p className="text-[13px] text-[#86868b]">No variants added yet.</p>
                     </div>
                   )}
-                  {colors.map((variant) => (
-                    <div key={variant.id} className="flex items-start sm:items-center gap-4 bg-white border border-[#d2d2d7] p-3 rounded-xl shadow-sm">
+                  {colors.map((variant) => {
+                    const pickedMediaSrc = variant.mediaItemId ? imageItems.find(m => m.id === variant.mediaItemId)?.src : null;
+                    const resolvedPreview = variant.imageFile
+                      ? URL.createObjectURL(variant.imageFile)
+                      : (pickedMediaSrc || variant.imageUrl || '');
+                    const isPickerOpen = mediaPickerVariantId === variant.id;
+                    return (
+                    <div key={variant.id} className="bg-white border border-[#d2d2d7] p-3 rounded-xl shadow-sm space-y-2.5">
+                    <div className="flex items-start sm:items-center gap-4">
                       {/* Image Upload Box */}
                       <div className="shrink-0 relative">
                         <label className="cursor-pointer flex items-center justify-center w-16 h-20 rounded-lg border border-[#d2d2d7] bg-[#F5F5F7] overflow-hidden hover:border-[#0071e3] transition-colors">
-                          {variant.imageFile ? (
-                            <img src={URL.createObjectURL(variant.imageFile)} className="w-full h-full object-cover" alt="variant" />
-                          ) : variant.imageUrl ? (
-                            <img src={optimizeCloudinaryUrl(variant.imageUrl, 200)} className="w-full h-full object-cover" alt="variant" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                          {resolvedPreview ? (
+                            <img src={optimizeCloudinaryUrl(resolvedPreview, 200)} className="w-full h-full object-cover" alt="variant" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                           ) : (
                             <ImageIcon className="w-6 h-6 text-[#86868b]" />
                           )}
                           <input type="file" accept="image/*" className="hidden" onChange={async e => { 
                             if (e.target.files?.[0]) {
                               const compressedFile = await compressImage(e.target.files[0]);
-                              updateColorVariant(variant.id, 'imageFile', compressedFile); 
+                              setColors(prev => prev.map(v => v.id === variant.id ? { ...v, imageFile: compressedFile, mediaItemId: null } : v));
                             }
                           }} />
                         </label>
@@ -935,11 +945,53 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
                           </div>
                         </div>
                       </div>
-                      <button type="button" onClick={() => removeColorVariant(variant.id)} className="p-2 text-[#86868b] hover:text-[#ff3b30] hover:bg-[#fff2f2] rounded-lg transition-colors">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {imageItems.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setMediaPickerVariantId(isPickerOpen ? null : variant.id)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${isPickerOpen ? 'bg-[#0071e3] text-white border-[#0071e3]' : 'bg-[#F5F5F7] text-black border-[#d2d2d7] hover:border-[#0071e3]'}`}
+                          >
+                            {isPickerOpen ? 'Close' : 'Pick Photo'}
+                          </button>
+                        )}
+                        <button type="button" onClick={() => removeColorVariant(variant.id)} className="p-2 text-[#86868b] hover:text-[#ff3b30] hover:bg-[#fff2f2] rounded-lg transition-colors">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                  ))}
+                    {isPickerOpen && imageItems.length > 0 && (
+                      <div className="pt-2 border-t border-[#d2d2d7]/50">
+                        <p className="text-[11px] text-[#86868b] mb-2">Click a photo from this product&apos;s Media gallery:</p>
+                        <div className="flex flex-wrap gap-2">
+                          {imageItems.map((mItem) => {
+                            const isSelected = (variant.mediaItemId && variant.mediaItemId === mItem.id) || (!variant.mediaItemId && !variant.imageFile && variant.imageUrl === (mItem.uploadedUrl || mItem.src));
+                            return (
+                              <button
+                                key={mItem.id}
+                                type="button"
+                                onClick={() => {
+                                  const existingUrl = mItem.uploadedUrl || (mItem.type === 'existing' ? mItem.src : '');
+                                  setColors(prev => prev.map(v => v.id === variant.id ? {
+                                    ...v,
+                                    imageFile: null,
+                                    imageUrl: existingUrl,
+                                    mediaItemId: existingUrl ? null : mItem.id,
+                                  } : v));
+                                  setMediaPickerVariantId(null);
+                                }}
+                                className={`w-12 h-15 rounded-md overflow-hidden border-2 transition-all ${isSelected ? 'border-[#0071e3] ring-2 ring-[#0071e3]/20' : 'border-[#d2d2d7] hover:border-black'}`}
+                              >
+                                <img src={optimizeCloudinaryUrl(mItem.src, 200)} alt="Media choice" className="w-full h-full object-cover" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

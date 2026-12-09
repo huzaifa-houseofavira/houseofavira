@@ -361,7 +361,13 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
                     {product.swatches.map((swatch, idx) => (
                       <button 
                         key={idx} 
-                        onClick={() => setSelectedColor(swatch.color)}
+                        onClick={() => {
+                          setSelectedColor(swatch.color);
+                          if (swatch.imageUrl) {
+                            const idx = images.indexOf(swatch.imageUrl);
+                            if (idx !== -1) setCurrentImageIndex(idx);
+                          }
+                        }}
                         className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all ${selectedColor === swatch.color ? 'border-black p-[3px]' : 'border-transparent p-[2px] hover:border-black/30'}`}
                         aria-label={`Select color ${swatch.color}`}
                       >
