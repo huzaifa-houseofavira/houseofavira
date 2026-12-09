@@ -2,6 +2,7 @@
 // Handles all shipping-related and order email templates and sending
 
 import nodemailer from 'nodemailer';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
 function createTransporter() {
   const user = (process.env.EMAIL_USER || 'houseofaviraorders@gmail.com')
@@ -185,7 +186,7 @@ export function generateOrderConfirmationHtml({ customerName, orderId, items = [
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="width: 60px; vertical-align: top;">
-              <img src="${item.image || 'https://via.placeholder.com/60?text=No+Image'}" alt="${item.name || item.title || 'Product Image'}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px;" />
+              <img src="${item.image ? optimizeCloudinaryUrl(item.image, 200) : 'https://via.placeholder.com/60?text=No+Image'}" alt="${item.name || item.title || 'Product Image'}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px;" />
             </td>
             <td style="vertical-align: top; padding-left: 12px;">
               <span style="font-weight: 600; color: #000000; display: block; margin-bottom: 4px;">${item.name || item.title || 'Unknown Item'}</span>
@@ -274,7 +275,7 @@ export function generateAdminNotificationHtml({ orderId, customerName, customerE
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="width: 60px; vertical-align: top;">
-              <img src="${item.image || 'https://via.placeholder.com/60?text=No+Image'}" alt="${item.name || item.title || 'Product Image'}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px;" />
+              <img src="${item.image ? optimizeCloudinaryUrl(item.image, 200) : 'https://via.placeholder.com/60?text=No+Image'}" alt="${item.name || item.title || 'Product Image'}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px;" />
             </td>
             <td style="vertical-align: top; padding-left: 12px;">
               <span style="font-weight: 600; color: #000000; display: block; margin-bottom: 4px;">${item.name || item.title || 'Unknown Item'}</span>

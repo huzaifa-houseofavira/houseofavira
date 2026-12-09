@@ -6,6 +6,7 @@ import { db } from '@/lib/firebase';
 import { collection, getDocs, orderBy, query, deleteDoc, doc } from 'firebase/firestore';
 import { Edit2, PackageX, Loader2, Trash2, Search } from 'lucide-react';
 import { deleteImageFromCloudinary } from '@/app/actions/uploadActions';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
 export default function ProductList({ onEdit }) {
   const [products, setProducts] = useState([]);
@@ -116,7 +117,14 @@ export default function ProductList({ onEdit }) {
                 <td className="px-6 py-4 whitespace-nowrap">
                   <div className="flex items-center gap-4">
                     <div className="h-12 w-9 rounded overflow-hidden bg-[#F5F5F7] shrink-0 border border-[#d2d2d7]/50">
-                      <img src={product.imageUrl} alt="" className="h-full w-full object-cover" />
+                      {(product.imageUrl || product.images?.[0]) && (
+                        <img
+                          src={optimizeCloudinaryUrl(product.imageUrl || product.images[0], 200)}
+                          alt=""
+                          className="h-full w-full object-cover"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                      )}
                     </div>
                     <div className="flex flex-col">
                       <span className="font-semibold text-black">{product.name}</span>

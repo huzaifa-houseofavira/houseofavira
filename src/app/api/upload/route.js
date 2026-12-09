@@ -43,7 +43,11 @@ export async function POST(req) {
     try {
       await fileRef.makePublic();
     } catch (pubErr) {
-      console.warn("makePublic warning (may already be public or bucket-level policy):", pubErr.message);
+      const [acls] = await fileRef.acl.get().catch(() => [[]]);
+      const isPublic = Array.isArray(acls) && acls.some(a => a.entity === 'allUsers' && a.role === 'READER');
+      if (!isPublic) {
+        throw new Error(`Failed to make uploaded file public: ${pubErr.message}`);
+      }
     }
 
     const url = `https://storage.googleapis.com/${BUCKET_NAME}/${filename}`;

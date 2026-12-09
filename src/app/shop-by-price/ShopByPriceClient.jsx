@@ -142,7 +142,11 @@ function ShopByPriceContent() {
                 <Link prefetch={false} href={`/product/${item.slug || item.id}`} key={item.id || idx} className="border-r border-[#000000]/20 group cursor-pointer flex flex-col relative bg-white block">
                   {/* Image Block */}
                   <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#FFFFFF]">
-                    <img src={optimizeCloudinaryUrl(item.imageUrl || item.img || item.images?.[0], 600)} alt={item.name || item.title} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                    {(item.imageUrl || item.img || item.images?.[0]) ? (
+                      <img src={optimizeCloudinaryUrl(item.imageUrl || item.img || item.images[0], 600)} alt={item.name || item.title} loading="lazy" decoding="async" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                    ) : (
+                      <div className="w-full h-full bg-neutral-100 flex items-center justify-center text-[10px] uppercase tracking-widest text-neutral-400">No Photo</div>
+                    )}
 
                     {idx < 2 && (
                       <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-sm px-3 py-1 rounded-full text-[11px] font-semibold text-[#000000]">

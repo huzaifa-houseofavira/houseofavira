@@ -100,7 +100,12 @@ export default function ProductOptionsModal() {
     setQuantity(prev => Math.max(1, prev + delta));
   };
 
-  const currentImage = selectedColor?.imageUrl || product.imageUrl || (product.images && product.images[0]);
+  const candidateImages = [
+    selectedColor?.imageUrl,
+    product.imageUrl,
+    ...(Array.isArray(product.images) ? product.images : []),
+  ].filter((u, idx, arr) => typeof u === 'string' && u.trim() && arr.indexOf(u) === idx);
+  const currentImage = candidateImages[0];
 
   // Brand Red Color
   const brandRed = '#8A001A';
@@ -129,9 +134,23 @@ export default function ProductOptionsModal() {
             <div className="flex items-start gap-4 mb-6">
               <div className="w-[100px] h-[130px] sm:w-[120px] sm:h-[160px] rounded-xl overflow-hidden bg-neutral-100 shrink-0 shadow-sm border border-neutral-100">
                 {currentImage ? (
-                  <img src={optimizeCloudinaryUrl(currentImage, 400)} alt={product.name || product.title} className="w-full h-full object-cover" />
+                  <img
+                    key={currentImage}
+                    src={optimizeCloudinaryUrl(currentImage, 400)}
+                    alt={product.name || product.title}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      const nextIdx = Number(e.currentTarget.dataset.fallbackIdx || '0') + 1;
+                      if (nextIdx < candidateImages.length) {
+                        e.currentTarget.dataset.fallbackIdx = String(nextIdx);
+                        e.currentTarget.src = optimizeCloudinaryUrl(candidateImages[nextIdx], 400);
+                      } else {
+                        e.currentTarget.style.display = 'none';
+                      }
+                    }}
+                  />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-neutral-300">No Image</div>
+                  <div className="w-full h-full flex items-center justify-center text-neutral-300 text-xs">No Image</div>
                 )}
               </div>
               <div className="flex flex-col pt-1">
@@ -173,19 +192,22 @@ export default function ProductOptionsModal() {
                             '--tw-ring-color': isSelected ? brandRed : ''
                           }}
                         >
-                          {hasSwatchImage && (
-                            <img 
-                              src={optimizeCloudinaryUrl(swatch.imageUrl, 200)} 
-                              alt={swatch.colorName}
-                              className="w-full h-full object-cover"
-                            />
-                          )}
-                          {!hasSwatchImage && (
+                          <div className="relative w-full h-full">
                             <div 
                               className="w-full h-full"
-                              style={{ backgroundColor: swatch.color }}
+                              style={{ backgroundColor: swatch.color || '#e5e5e5' }}
                             />
-                          )}
+                            {hasSwatchImage && (
+                              <img 
+                                src={optimizeCloudinaryUrl(swatch.imageUrl, 200)} 
+                                alt=""
+                                className="absolute inset-0 w-full h-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                              />
+                            )}
+                          </div>
                           {isSelected && (
                             <div className="absolute top-1.5 right-1.5 w-[18px] h-[18px] bg-white rounded-full flex items-center justify-center shadow-sm">
                               <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: brandRed }} />
@@ -368,7 +390,8 @@ export default function ProductOptionsModal() {
             <div className="p-6 flex items-center justify-center min-h-[300px]">
               {product.sizeChartUrl ? (
                 <img 
-                  src={optimizeCloudinaryUrl(product.sizeChartUrl, 800)} 
+                  src={optimizeCloudinaryUrl(product.sizeChartUrl, 800)}
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }} 
                   alt={`${product.name || product.title} Size Guide`} 
                   className="max-w-full max-h-[70vh] object-contain"
                 />

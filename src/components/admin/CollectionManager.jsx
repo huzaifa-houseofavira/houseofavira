@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, query, orderBy } from 'firebase/firestore';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import { Plus, Trash2, Edit2, Loader2, Save, X, Search, CheckSquare, Square, Link as LinkIcon, ExternalLink } from 'lucide-react';
 
 export default function CollectionManager() {
@@ -223,7 +224,11 @@ export default function CollectionManager() {
                     className={`flex items-center gap-4 p-3 rounded-lg cursor-pointer transition-colors border ${isSelected ? 'bg-white border-[#0071e3] shadow-sm' : 'bg-transparent border-transparent hover:bg-white hover:border-[#d2d2d7]'}`}
                   >
                     {isSelected ? <CheckSquare className="w-5 h-5 text-[#0071e3]" /> : <Square className="w-5 h-5 text-[#86868b]" />}
-                    <img src={product.imageUrl} alt={product.name} className="w-10 h-10 object-cover rounded border border-[#d2d2d7]/50" />
+                    {product.imageUrl ? (
+                      <img src={optimizeCloudinaryUrl(product.imageUrl, 200)} alt={product.name} className="w-10 h-10 object-cover rounded border border-[#d2d2d7]/50" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                    ) : (
+                      <div className="w-10 h-10 rounded border border-[#d2d2d7]/50 bg-[#F5F5F7] shrink-0" />
+                    )}
                     <div className="flex flex-col flex-1">
                       <span className="text-sm font-medium text-black line-clamp-1">{product.name}</span>
                       <span className="text-xs text-[#86868b]">₹{product.price} • {product.category}</span>

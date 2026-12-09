@@ -174,7 +174,8 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
     await toggleWishlist(product);
   };
 
-  const images = product.images || [product.imageUrl];
+  const rawImages = Array.isArray(product.images) && product.images.length > 0 ? product.images : (product.imageUrl ? [product.imageUrl] : []);
+  const images = rawImages.filter(u => typeof u === 'string' && u.trim().length > 0);
 
   const handleScroll = (e) => {
     const scrollPosition = e.target.scrollLeft;
@@ -241,9 +242,10 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
               onTouchEnd={onTouchEndEvent}
             >
               <img 
-                src={optimizeCloudinaryUrl(images[currentImageIndex], 1200)} 
+                src={images[currentImageIndex] ? optimizeCloudinaryUrl(images[currentImageIndex], 1200) : undefined}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
                 alt={`${product.name} ${currentImageIndex + 1}`} 
-                className="w-full h-full object-cover lg:object-contain bg-neutral-50 transition-opacity duration-300" 
+                className={`${images[currentImageIndex] ? 'w-full h-full object-cover lg:object-contain bg-neutral-50 transition-opacity duration-300' : 'hidden'}`}
                 fetchpriority="high"
               />
 
@@ -328,7 +330,7 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
                     onClick={() => setCurrentImageIndex(idx)}
                     className={`relative w-20 aspect-[4/5] shrink-0 rounded-xl overflow-hidden transition-all duration-300 ${currentImageIndex === idx ? 'ring-2 ring-black ring-offset-2 opacity-100 scale-105' : 'ring-1 ring-neutral-200 opacity-60 hover:opacity-100 hover:scale-105'}`}
                   >
-                    <img src={optimizeCloudinaryUrl(img, 300)} alt={`Thumbnail ${idx + 1}`} className="w-full h-full object-cover" loading="lazy" />
+                    <img src={optimizeCloudinaryUrl(img, 300)} alt={`Thumbnail ${idx + 1}`} onError={(e) => { e.currentTarget.style.display = 'none'; }} className="w-full h-full object-cover" loading="lazy" />
                   </button>
                 ))}
               </div>
@@ -773,7 +775,8 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
               <div className="p-4 sm:p-6 overflow-y-auto flex-1 flex items-center justify-center bg-[#F8F9FA] rounded-b-2xl">
                 {product.sizeChartUrl ? (
                   <img 
-                    src={optimizeCloudinaryUrl(product.sizeChartUrl, 1000)} 
+                    src={optimizeCloudinaryUrl(product.sizeChartUrl, 1000)}
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     alt={`${product.name} Size Guide`} 
                     style={{ 
                       width: '100%', 

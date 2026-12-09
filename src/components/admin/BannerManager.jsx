@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { collection, addDoc, getDocs, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { uploadImagesToCloudinary } from '@/app/actions/uploadActions';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import { Plus, Trash2, Image as ImageIcon, Link as LinkIcon, X, Loader2, GripVertical } from 'lucide-react';
 import Image from 'next/image';
 
@@ -305,7 +306,7 @@ export default function BannerManager() {
                 
                 <div className="w-[100px] h-[140px] relative rounded-xl overflow-hidden shadow-sm border border-black/10 bg-gray-100 flex-shrink-0 group">
                   <Image 
-                    src={banner.mobileImage} 
+                    src={optimizeCloudinaryUrl(banner.mobileImage, 400)} 
                     alt="Banner preview" 
                     fill 
                     className="object-cover group-hover:scale-105 transition-transform duration-500"

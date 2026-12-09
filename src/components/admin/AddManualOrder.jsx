@@ -14,6 +14,7 @@ import {
   WEIGHT_STATUS 
 } from '@/lib/shipping-constants';
 import Image from 'next/image';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
 // Helper to generate IDs
 const generateId = () => Math.random().toString(36).substring(2, 15);
@@ -234,7 +235,7 @@ export default function AddManualOrder({ onSuccess, onCancel }) {
                       >
                         <div className="w-10 h-10 rounded bg-[#e5e5ea] relative overflow-hidden flex-shrink-0">
                           {(product.imageUrl || (product.images && product.images[0])) && (
-                            <Image src={product.imageUrl || product.images[0]} alt={product.name} fill className="object-cover" />
+                            <Image src={optimizeCloudinaryUrl(product.imageUrl || product.images[0], 200)} alt={product.name} fill className="object-cover" />
                           )}
                         </div>
                         <div className="flex-1">
@@ -258,7 +259,7 @@ export default function AddManualOrder({ onSuccess, onCancel }) {
                   selectedItems.map((item) => (
                     <div key={item.cartItemId} className="flex flex-col sm:flex-row gap-4 p-4 bg-white rounded-xl border border-[#d2d2d7]/50 items-start sm:items-center shadow-sm">
                       <div className="w-16 h-16 rounded-lg bg-[#e5e5ea] relative overflow-hidden flex-shrink-0">
-                        {item.image && <Image src={item.image} alt={item.name} fill className="object-cover" />}
+                        {item.image && <Image src={optimizeCloudinaryUrl(item.image, 200)} alt={item.name} fill className="object-cover" />}
                       </div>
                       <div className="flex-1 space-y-2 w-full">
                         <h4 className="text-sm font-medium text-black line-clamp-1">{item.name}</h4>

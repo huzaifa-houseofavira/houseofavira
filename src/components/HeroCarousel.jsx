@@ -59,12 +59,17 @@ export default function HeroCarousel() {
 
   useEffect(() => {
     if (!isMobile || mobileSlides.length > 0) return;
+    const fallbackMobile = [
+      { id: 'fallback-mob-1', mobileImage: '/new banner mobile.png', link: '/catalogue' },
+      { id: 'fallback-mob-2', mobileImage: '/banner-mob.png', link: '/catalogue' },
+    ];
     async function fetchMobileBanners() {
       try {
         const fetchedBanners = await getCachedBanners();
-        setMobileSlides(fetchedBanners);
+        setMobileSlides(Array.isArray(fetchedBanners) && fetchedBanners.length > 0 ? fetchedBanners : fallbackMobile);
       } catch (error) {
         console.error("Error fetching mobile banners:", error);
+        setMobileSlides(fallbackMobile);
       }
     }
     fetchMobileBanners();
@@ -179,13 +184,20 @@ export default function HeroCarousel() {
               className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${isActive ? 'opacity-100 z-10' : 'opacity-0 z-0'}`}
             >
               <Image 
-                src={optimizeCloudinaryUrl(slide.mobileImage || slide.imageUrl, 900)}
+                src={optimizeCloudinaryUrl(slide.mobileImage || slide.imageUrl || '/new banner mobile.png', 900)}
                 alt="House of Avira Banner"
                 fill
                 sizes="100vw"
                 quality={60}
                 priority={index === 0}
                 className="object-cover object-center"
+                onError={(e) => {
+                  if (!e.currentTarget.dataset.fbApplied) {
+                    e.currentTarget.dataset.fbApplied = '1';
+                    e.currentTarget.srcset = '';
+                    e.currentTarget.src = '/new banner mobile.png';
+                  }
+                }}
               />
               <div className="absolute inset-0 bg-black/20"></div>
               

@@ -31,14 +31,18 @@ export async function uploadSingleImage(formData) {
     await fileRef.save(buffer, {
       metadata: {
         contentType,
-        cacheControl: 'public, max-age=31536000',
+        cacheControl: 'public, max-age=31536000, immutable',
       },
     });
 
     try {
       await fileRef.makePublic();
     } catch (pubErr) {
-      console.warn("makePublic warning:", pubErr.message);
+      const [acls] = await fileRef.acl.get().catch(() => [[]]);
+      const isPublic = Array.isArray(acls) && acls.some(a => a.entity === 'allUsers' && a.role === 'READER');
+      if (!isPublic) {
+        throw new Error(`Failed to make uploaded file public: ${pubErr.message}`);
+      }
     }
 
     const url = `https://storage.googleapis.com/${BUCKET_NAME}/${filename}`;
@@ -138,14 +142,18 @@ export async function uploadReviewImagesToCloudinary(formData) {
       await fileRef.save(buffer, {
         metadata: {
           contentType,
-          cacheControl: 'public, max-age=31536000',
+          cacheControl: 'public, max-age=31536000, immutable',
         },
       });
 
       try {
         await fileRef.makePublic();
       } catch (pubErr) {
-        console.warn("makePublic warning:", pubErr.message);
+        const [acls] = await fileRef.acl.get().catch(() => [[]]);
+        const isPublic = Array.isArray(acls) && acls.some(a => a.entity === 'allUsers' && a.role === 'READER');
+        if (!isPublic) {
+          throw new Error(`Failed to make uploaded review image public: ${pubErr.message}`);
+        }
       }
 
       const url = `https://storage.googleapis.com/${BUCKET_NAME}/${filename}`;

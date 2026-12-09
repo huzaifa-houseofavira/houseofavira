@@ -136,7 +136,11 @@ function ShopAestheticContent() {
                 <Link prefetch={false} href={`/product/${item.slug || item.id}`} key={item.id || idx} className="border-r border-[#000000]/20 group cursor-pointer flex flex-col relative bg-white block">
                   {/* Image Block */}
                   <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#FFFFFF]">
-                    <img src={optimizeCloudinaryUrl(item.imageUrl || item.img, 600)} alt={item.name || item.title} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                    {(item.imageUrl || item.img || item.images?.[0]) ? (
+                      <img src={optimizeCloudinaryUrl(item.imageUrl || item.img || item.images[0], 600)} alt={item.name || item.title} loading="lazy" decoding="async" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                    ) : (
+                      <div className="w-full h-full bg-neutral-100 flex items-center justify-center text-[10px] uppercase tracking-widest text-neutral-400">No Photo</div>
+                    )}
 
                   {/* Hover Size Selector */}
                   <div className="absolute bottom-0 left-0 w-full bg-white/80 backdrop-blur-md p-4 translate-y-full group-hover:translate-y-0 transition-transform duration-300 flex flex-col items-center">

@@ -8,6 +8,7 @@ import { formatCurrency, isOrderIdMatch } from '@/lib/shipping-constants';
 import { Loader2, X, Phone, Mail, MapPin, CreditCard, Clock, Package, AtSign, Search, Plus } from 'lucide-react';
 import StatusBadge from './shipping/StatusBadge';
 import Image from 'next/image';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
 function OrderItemRow({ item, currencyCode }) {
   const [imgError, setImgError] = useState(false);
@@ -35,7 +36,7 @@ function OrderItemRow({ item, currencyCode }) {
         {item.image && !imgError ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={item.image}
+            src={optimizeCloudinaryUrl(item.image, 200)}
             alt={itemName}
             onError={() => setImgError(true)}
             className="w-full h-full object-cover"

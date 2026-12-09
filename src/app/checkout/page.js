@@ -485,7 +485,7 @@ export default function CheckoutPage() {
                 <div key={item.cartItemId || item.id} className="flex gap-5">
                   <div className="relative w-24 h-28 shrink-0">
                     <div className="w-full h-full bg-gray-100 rounded-xl overflow-hidden border border-gray-200 relative z-0">
-                      {typeof item.image === 'string' && item.image.trim().length > 0 && <Image src={optimizeCloudinaryUrl(item.image, 200)} alt={item.title} fill className="object-cover" />}
+                      {typeof item.image === 'string' && item.image.trim().length > 0 && <Image src={optimizeCloudinaryUrl(item.image, 200)} alt={item.title} fill className="object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
                     </div>
                     <div className="absolute -top-2.5 -right-2.5 w-6 h-6 bg-black text-white text-[11px] font-bold rounded-full flex items-center justify-center z-20 shadow-md border-2 border-white">
                       {item.quantity}

@@ -644,7 +644,8 @@ const sortSizes = (a, b) => {
               >
                 <div className="avira-item-img-wrapper">
                   <img 
-                    src={optimizeCloudinaryUrl(product.imageUrl, 600)} 
+                    src={optimizeCloudinaryUrl(product.imageUrl || product.images?.[0], 600)}
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     alt={product.name} 
                     className="avira-item-img"
                     loading="lazy"

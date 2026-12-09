@@ -7,6 +7,7 @@ import { db, storage } from '@/lib/firebase';
 import { collection, query, where, getDocs, deleteDoc, doc, updateDoc, increment } from 'firebase/firestore';
 import { ref, deleteObject } from 'firebase/storage';
 import { useAuthStore } from '@/store/authStore';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import ReviewFormModal from './ReviewFormModal';
 
 export default function ProductReviews({ productId }) {
@@ -206,7 +207,7 @@ export default function ProductReviews({ productId }) {
                           onClick={() => setSelectedImage(url)}
                           className="w-20 h-24 sm:w-24 sm:h-28 overflow-hidden cursor-pointer bg-neutral-100 hover:opacity-80 transition-opacity rounded-md border border-neutral-200"
                         >
-                          <img src={url} alt={`Review photo ${idx}`} className="w-full h-full object-cover" />
+                          <img src={optimizeCloudinaryUrl(url, 400)} alt={`Review photo ${idx}`} className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                         </div>
                       ))}
                     </div>
@@ -248,7 +249,7 @@ export default function ProductReviews({ productId }) {
             <button className="absolute top-6 right-6 text-white/70 hover:text-white p-2 bg-white/10 rounded-full transition-colors">
               <X className="w-6 h-6" />
             </button>
-            <img src={selectedImage} alt="Fullscreen Review" className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
+            <img src={optimizeCloudinaryUrl(selectedImage, 1200)} alt="Fullscreen Review" className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
           </motion.div>
         )}
       </AnimatePresence>

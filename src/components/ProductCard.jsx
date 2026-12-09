@@ -69,7 +69,8 @@ export default function ProductCard({ product }) {
             product.images.slice(0, 2).map((img, idx) => (
               <div key={idx} className="relative w-full h-full flex-shrink-0 snap-center">
                 <Image
-                  src={optimizeCloudinaryUrl(img, 600)}
+                  src={optimizeCloudinaryUrl(img || '/LOGO.png', 600)}
+          onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   alt={`${name} ${idx + 1}`}
                   fill
                   loading="lazy"
@@ -81,7 +82,8 @@ export default function ProductCard({ product }) {
             ))
           ) : (
             <Image
-              src={optimizeCloudinaryUrl(imageUrl || (product.images && product.images[0]), 600)}
+              src={optimizeCloudinaryUrl(imageUrl || (product.images && product.images[0]) || '/LOGO.png', 600)}
+          onError={(e) => { e.currentTarget.style.display = 'none'; }}
               alt={name}
               fill
               loading="lazy"
@@ -96,6 +98,7 @@ export default function ProductCard({ product }) {
         {product.images && product.images.length > 1 && (
           <Image
             src={optimizeCloudinaryUrl(product.images[1], 600)}
+          onError={(e) => { e.currentTarget.style.display = 'none'; }}
             alt={`${name} secondary`}
             fill
             loading="lazy"

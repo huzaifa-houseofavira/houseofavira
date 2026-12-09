@@ -484,7 +484,7 @@ export default function Header() {
                             >
                               <div className="w-14 h-16 bg-neutral-100 rounded-md overflow-hidden flex-shrink-0 relative">
                                 {product.imageUrl || (product.images && product.images[0]) ? (
-                                  <img src={optimizeCloudinaryUrl(product.imageUrl || product.images[0], 200)} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                                  <img src={optimizeCloudinaryUrl(product.imageUrl || product.images?.[0], 200)} alt={product.name} onError={(e) => { e.currentTarget.style.display = 'none'; }} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                                 ) : (
                                   <div className="w-full h-full flex items-center justify-center text-neutral-400">
                                     <ShoppingBag className="w-4 h-4" />
@@ -518,7 +518,7 @@ export default function Header() {
                                 >
                                   <div className="w-14 h-16 bg-neutral-100 rounded-md overflow-hidden flex-shrink-0 relative">
                                     {product.imageUrl || (product.images && product.images[0]) ? (
-                                      <img src={optimizeCloudinaryUrl(product.imageUrl || product.images[0], 200)} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                                      <img src={optimizeCloudinaryUrl(product.imageUrl || product.images?.[0], 200)} alt={product.name} onError={(e) => { e.currentTarget.style.display = 'none'; }} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                                     ) : (
                                       <div className="w-full h-full flex items-center justify-center text-neutral-400">
                                         <ShoppingBag className="w-4 h-4" />
@@ -550,7 +550,7 @@ export default function Header() {
                               >
                                 <div className="w-14 h-16 bg-neutral-100 rounded-md overflow-hidden flex-shrink-0 relative">
                                   {product.imageUrl || (product.images && product.images[0]) ? (
-                                    <img src={optimizeCloudinaryUrl(product.imageUrl || product.images[0], 200)} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                                    <img src={optimizeCloudinaryUrl(product.imageUrl || product.images?.[0], 200)} alt={product.name} onError={(e) => { e.currentTarget.style.display = 'none'; }} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                                   ) : (
                                     <div className="w-full h-full flex items-center justify-center text-neutral-400">
                                       <ShoppingBag className="w-4 h-4" />

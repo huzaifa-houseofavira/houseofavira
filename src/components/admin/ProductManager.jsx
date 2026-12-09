@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import Cropper from 'react-easy-crop';
 import { deleteImageFromCloudinary } from '@/app/actions/uploadActions';
+import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { generateUniqueSlug } from '@/lib/slugify';
@@ -910,7 +911,7 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
                           {variant.imageFile ? (
                             <img src={URL.createObjectURL(variant.imageFile)} className="w-full h-full object-cover" alt="variant" />
                           ) : variant.imageUrl ? (
-                            <img src={variant.imageUrl} className="w-full h-full object-cover" alt="variant" />
+                            <img src={optimizeCloudinaryUrl(variant.imageUrl, 200)} className="w-full h-full object-cover" alt="variant" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                           ) : (
                             <ImageIcon className="w-6 h-6 text-[#86868b]" />
                           )}
@@ -983,7 +984,7 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
                     className="relative aspect-[3/4] rounded-lg overflow-hidden border border-[#d2d2d7] group shadow-sm cursor-grab active:cursor-grabbing select-none"
                     style={{ touchAction: 'none' }}
                   >
-                    <img src={item.src} alt={`Product ${idx + 1}`} className="w-full h-full object-cover pointer-events-none" />
+                    <img src={optimizeCloudinaryUrl(item.src, 400)} alt={`Product ${idx + 1}`} className="w-full h-full object-cover pointer-events-none" />
 
                     {/* Loading overlay */}
                     {item.uploading && (
@@ -1035,7 +1036,7 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
             {sizeChartUrl || sizeChartFile ? (
               <div className="relative aspect-square sm:aspect-video rounded-lg overflow-hidden border border-[#d2d2d7] group shadow-sm bg-[#F5F5F7] flex items-center justify-center">
                 <img 
-                  src={sizeChartFile ? URL.createObjectURL(sizeChartFile) : sizeChartUrl} 
+                  src={sizeChartFile ? URL.createObjectURL(sizeChartFile) : optimizeCloudinaryUrl(sizeChartUrl, 800)} 
                   alt="Size Chart" 
                   className="max-w-full max-h-full object-contain pointer-events-none" 
                 />
