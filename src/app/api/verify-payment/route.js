@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { adminDb } from '@/lib/firebase-admin';
-import { PRODUCT_PAYMENT_STATUS, ORDER_STATUS } from '@/lib/shipping-constants';
+import {
+  confirmAndAssignOrderId,
+  sendConfirmationEmailsForOrder,
+} from '@/lib/confirm-order-payment';
 
 export async function POST(request) {
   try {
@@ -29,84 +32,43 @@ export async function POST(request) {
       );
     }
 
-    // Update Firestore order status
     if (!adminDb) {
       throw new Error('Database not connected.');
     }
 
-    const orderRef = adminDb.collection('orders').doc(db_order_id);
-    const orderDoc = await orderRef.get();
-    
-    if (!orderDoc.exists) {
+    // Atomically confirm payment and assign the official #HOA order ID
+    const result = await confirmAndAssignOrderId({
+      adminDb,
+      orderId: db_order_id,
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+    });
+
+    if (result.status === 'NOT_FOUND') {
       return NextResponse.json(
         { success: false, message: 'Order not found.' },
         { status: 404 }
       );
     }
 
-    if (orderDoc.data().razorpay_order_id && orderDoc.data().razorpay_order_id !== razorpay_order_id) {
+    if (result.status === 'MISMATCH') {
       return NextResponse.json(
         { success: false, message: 'Security verification failed: Order mismatch.' },
         { status: 403 }
       );
     }
 
-    if (orderDoc.data().product_payment_status === PRODUCT_PAYMENT_STATUS.CONFIRMED) {
-      // Idempotency: Already confirmed, possibly by webhook
-      return NextResponse.json({ success: true, message: 'Payment verified successfully.' });
+    // Send confirmation emails only if this call performed the confirmation transition
+    if (result.status === 'CONFIRMED') {
+      await sendConfirmationEmailsForOrder(adminDb, result.finalOrderId, result.orderData);
     }
 
-    await orderRef.update({
-      order_status: ORDER_STATUS.PRODUCT_PAID,
-      product_payment_status: PRODUCT_PAYMENT_STATUS.CONFIRMED,
-      razorpay_order_id,
-      razorpay_payment_id,
-      updated_at: new Date().toISOString(),
+    return NextResponse.json({
+      success: true,
+      message: 'Payment verified successfully.',
+      order_id: result.finalOrderId,
+      db_order_id: result.finalOrderId,
     });
-
-    // ── Send Emails ──
-    try {
-      const orderData = orderDoc.data();
-      const { sendOrderConfirmationEmail, sendAdminOrderNotificationEmail } = await import('@/lib/email-service');
-      const currencySymbol = '₹';
-      
-      // Send to customer
-      await sendOrderConfirmationEmail({
-        customerEmail: orderData.customer_email,
-        customerName: orderData.customer_name,
-        orderId: db_order_id,
-        items: orderData.items,
-        payableAmount: orderData.payable_amount,
-        shippingAddress: orderData.shipping_address,
-        currencySymbol
-      });
-      
-      // Send to admin
-      await sendAdminOrderNotificationEmail({
-        orderId: db_order_id,
-        customerName: orderData.customer_name,
-        customerEmail: orderData.customer_email,
-        customerPhone: orderData.customer_phone || (orderData.shipping_address && orderData.shipping_address.phone),
-        items: orderData.items,
-        itemsCount: orderData.items_count,
-        payableAmount: orderData.payable_amount,
-        currencySymbol,
-        shippingAddress: orderData.shipping_address
-      });
-
-      await orderRef.update({
-        confirmation_email_sent: true,
-        confirmation_email_sent_at: new Date().toISOString(),
-      });
-    } catch (emailErr) {
-      console.error('Failed to send order emails on payment verification:', emailErr);
-      await orderRef.update({
-        confirmation_email_sent: false,
-        confirmation_email_error: emailErr.message || 'Unknown email error',
-      });
-    }
-
-    return NextResponse.json({ success: true, message: 'Payment verified successfully.' });
   } catch (error) {
     console.error('Error verifying payment:', error);
     return NextResponse.json(

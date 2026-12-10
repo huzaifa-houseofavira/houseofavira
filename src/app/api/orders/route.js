@@ -8,6 +8,7 @@ import {
   PRODUCT_PAYMENT_STATUS,
   SHIPPING_PAYMENT_STATUS,
 } from '@/lib/shipping-constants';
+import { generateTempOrderId } from '@/lib/confirm-order-payment';
 
 export async function POST(request) {
   try {
@@ -168,28 +169,8 @@ export async function POST(request) {
     // Firebase Firestore throws an error if any field anywhere in the object tree is strictly 'undefined'.
     const cleanOrderData = JSON.parse(JSON.stringify(orderData));
 
-    const counterRef = adminDb.collection('counters').doc('orders');
-    
-    let newOrderId;
-    await adminDb.runTransaction(async (t) => {
-      const doc = await t.get(counterRef);
-      let seq = 1;
-      if (doc.exists) {
-        seq = doc.data().seq + 1;
-      }
-      
-      const paddedSeq = String(seq).padStart(3, '0');
-      newOrderId = `HOA${paddedSeq}`;
-      
-      // Update counter
-      t.set(counterRef, { seq }, { merge: true });
-      
-      // Create new order
-      const newOrderRef = adminDb.collection('orders').doc(newOrderId);
-      t.set(newOrderRef, cleanOrderData);
-    });
-    
-    const docRef = { id: newOrderId };
+    // Use a temporary non-HOA ID until product payment is confirmed & received
+    const tempOrderId = generateTempOrderId();
 
     // Initialize Razorpay
     const razorpay = new Razorpay({
@@ -204,21 +185,21 @@ export async function POST(request) {
     const razorpayOrder = await razorpay.orders.create({
       amount: amountInPaise,
       currency: 'INR',
-      receipt: docRef.id,
+      receipt: tempOrderId,
     });
 
-    // Save the razorpay_order_id back to Firestore for secure verification later
-    await adminDb.collection('orders').doc(newOrderId).update({
-      razorpay_order_id: razorpayOrder.id
+    // Store unpaid checkout draft under temporary ID (official #HOA ID is assigned only on payment confirmation)
+    await adminDb.collection('orders').doc(tempOrderId).set({
+      ...cleanOrderData,
+      razorpay_order_id: razorpayOrder.id,
     });
 
-    // Note: Emails are no longer sent here. They are sent securely in the verify-payment route 
-    // after Razorpay confirms the payment, to prevent sending emails before payment is actually captured.
+    // Note: Emails and official #HOA order IDs are generated only after payment confirmation.
 
     return NextResponse.json(
       { 
         success: true, 
-        db_order_id: docRef.id,
+        db_order_id: tempOrderId,
         order_id: razorpayOrder.id,
         amount: razorpayOrder.amount,
         currency: razorpayOrder.currency

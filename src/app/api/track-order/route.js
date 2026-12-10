@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
 import { sanitizeString } from '@/lib/sanitize';
+import { ORDER_STATUS, PRODUCT_PAYMENT_STATUS } from '@/lib/shipping-constants';
 
 export async function POST(request) {
   try {
@@ -48,6 +49,10 @@ export async function POST(request) {
     }
 
     const data = orderDoc.data();
+
+    if (data.product_payment_status !== PRODUCT_PAYMENT_STATUS.CONFIRMED && data.order_status === ORDER_STATUS.PLACED) {
+      return NextResponse.json({ error: 'Payment has not been completed for this order yet.' }, { status: 404 });
+    }
 
     // Verify contact matches customer_email or customer_phone
     const isEmailMatch = data.customer_email && data.customer_email.toLowerCase() === contact.toLowerCase();

@@ -294,8 +294,9 @@ export default function CheckoutPage() {
               } else {
                 useCartStore.setState({ cart: [], discountAmount: 0, appliedCoupon: null });
               }
-              // Redirect to new success page
-              router.push(`/order-success?orderId=${db_order_id}`);
+              // Redirect to success page with the finalized #HOA order ID
+              const finalOrderId = verifyData.db_order_id || verifyData.order_id || db_order_id;
+              router.push(`/order-success?orderId=${finalOrderId}`);
             } else {
               alert('Payment verification failed: ' + verifyData.message);
               setIsLoading(false);

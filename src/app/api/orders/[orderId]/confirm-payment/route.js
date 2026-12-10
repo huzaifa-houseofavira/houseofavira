@@ -1,9 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
-import {
-  ORDER_STATUS,
-  PRODUCT_PAYMENT_STATUS,
-} from '@/lib/shipping-constants';
+import { confirmAndAssignOrderId } from '@/lib/confirm-order-payment';
 
 export async function POST(request, { params }) {
   try {
@@ -16,42 +13,38 @@ export async function POST(request, { params }) {
       );
     }
 
-    // ── Fetch the order to validate it exists ──
-    const orderRef = adminDb.collection('orders').doc(orderId);
-    const orderSnap = await orderRef.get();
+    const result = await confirmAndAssignOrderId({
+      adminDb,
+      orderId,
+      blockCancelled: true,
+    });
 
-    if (!orderSnap.exists) {
+    if (result.status === 'NOT_FOUND') {
       return NextResponse.json(
         { success: false, message: 'Order not found.' },
         { status: 404 }
       );
     }
 
-    const orderData = orderSnap.data();
-
-    // ── Guard: don't confirm if already confirmed or cancelled ──
-    if (orderData.product_payment_status === PRODUCT_PAYMENT_STATUS.CONFIRMED) {
-      return NextResponse.json(
-        { success: false, message: 'Payment has already been confirmed for this order.' },
-        { status: 409 }
-      );
-    }
-
-    if (orderData.order_status === ORDER_STATUS.CANCELLED) {
+    if (result.status === 'CANCELLED') {
       return NextResponse.json(
         { success: false, message: 'Cannot confirm payment for a cancelled order.' },
         { status: 409 }
       );
     }
 
-    // ── Update the order ──
-    await orderRef.update({
-      product_payment_status: PRODUCT_PAYMENT_STATUS.CONFIRMED,
-      order_status: ORDER_STATUS.PRODUCT_PAID,
-      updated_at: new Date().toISOString(),
-    });
+    if (result.status === 'ALREADY_CONFIRMED') {
+      return NextResponse.json(
+        { success: false, message: 'Payment has already been confirmed for this order.', orderId: result.finalOrderId },
+        { status: 409 }
+      );
+    }
 
-    return NextResponse.json({ success: true, message: 'Payment confirmed successfully.' });
+    return NextResponse.json({
+      success: true,
+      orderId: result.finalOrderId,
+      message: 'Payment confirmed successfully.',
+    });
   } catch (error) {
     console.error('Error confirming payment:', error);
     return NextResponse.json(

@@ -2,9 +2,11 @@
 import { LumaSpin } from '@/components/ui/luma-spin';
 
 import { useState, useEffect } from 'react';
-import { db } from '@/lib/firebase';
-import { collection, query, getDocs, orderBy, limit } from 'firebase/firestore';
-import { formatCurrency, isOrderIdMatch } from '@/lib/shipping-constants';
+import {
+  formatCurrency,
+  isOrderProductPaid,
+  matchesOrderSearch,
+} from '@/lib/shipping-constants';
 import { Loader2, X, Phone, Mail, MapPin, CreditCard, Clock, Package, AtSign, Search, Plus } from 'lucide-react';
 import StatusBadge from './shipping/StatusBadge';
 import Image from 'next/image';
@@ -99,17 +101,12 @@ export default function OrderManager({ onAddOrder }) {
       try {
         setLoading(true);
         setError(null);
-        const ordersRef = collection(db, 'orders');
-        // Fetch latest 100 orders for admin dashboard
-        const q = query(ordersRef, orderBy('created_at', 'desc'), limit(100));
-        const snapshot = await getDocs(q);
-        
-        const fetchedOrders = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }));
-
-        setOrders(fetchedOrders);
+        const res = await fetch('/api/admin/orders', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Failed to load orders');
+        }
+        setOrders(data.orders || []);
       } catch (err) {
         console.error("Failed to fetch admin orders:", err);
         setError(err.message);
@@ -162,21 +159,19 @@ export default function OrderManager({ onAddOrder }) {
     );
   }
 
-  const filteredOrders = orders.filter(order => {
-    // Apply status filter
-    if (statusFilter === 'paid' && order.product_payment_status !== 'CONFIRMED') return false;
-    if (statusFilter === 'placed' && order.order_status !== 'PLACED') return false;
+  const matchesSearch = (order) =>
+    matchesOrderSearch(order, searchTerm, { onlyConfirmedIdForHoa: true });
 
-    // Apply search filter
-    if (!searchTerm) return true;
-    const s = searchTerm.replace(/#/g, '').toLowerCase();
-    return (
-      isOrderIdMatch(order.id, searchTerm) ||
-      order.customer_name?.toLowerCase().includes(s) ||
-      order.customer_email?.toLowerCase().includes(s) ||
-      order.customer_phone?.toLowerCase().includes(s)
-    );
+  const searchMatchedOrders = orders.filter(matchesSearch);
+
+  const filteredOrders = searchMatchedOrders.filter(order => {
+    if (statusFilter === 'paid') return isOrderProductPaid(order);
+    if (statusFilter === 'placed') return !isOrderProductPaid(order) && order.order_status === 'PLACED';
+    return true;
   });
+
+  const paidCount = orders.filter(isOrderProductPaid).length;
+  const placedCount = orders.filter(o => !isOrderProductPaid(o) && o.order_status === 'PLACED').length;
 
   return (
     <div className="bg-white rounded-2xl border border-[#d2d2d7]/50 shadow-sm overflow-hidden font-dm-sans">
@@ -198,7 +193,7 @@ export default function OrderManager({ onAddOrder }) {
                   : 'bg-white text-gray-500 border border-gray-200 hover:border-black hover:text-black'
               }`}
             >
-              All Orders
+              All Orders ({orders.length})
             </button>
             <button
               onClick={() => setStatusFilter('paid')}
@@ -208,7 +203,7 @@ export default function OrderManager({ onAddOrder }) {
                   : 'bg-green-50 text-green-700 border border-green-200 hover:bg-green-100'
               }`}
             >
-              Paid & Confirmed
+              Paid & Confirmed ({paidCount})
             </button>
             <button
               onClick={() => setStatusFilter('placed')}
@@ -218,7 +213,7 @@ export default function OrderManager({ onAddOrder }) {
                   : 'bg-yellow-50 text-yellow-700 border border-yellow-200 hover:bg-yellow-100'
               }`}
             >
-              Only Placed
+              Only Placed ({placedCount})
             </button>
           </div>
 
@@ -262,22 +257,50 @@ export default function OrderManager({ onAddOrder }) {
             {filteredOrders.length === 0 ? (
               <tr>
                 <td colSpan="4" className="py-12 text-center text-[#86868b] text-sm">
-                  {orders.length === 0 ? 'No orders found.' : 'No matching orders found.'}
+                  {orders.length === 0 ? (
+                    'No orders found.'
+                  ) : statusFilter !== 'all' && searchMatchedOrders.length > 0 ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <span>
+                        No matching orders in this filter ({searchMatchedOrders.length} match found in All Orders).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter('all')}
+                        className="px-3 py-1 bg-black text-white text-xs font-semibold rounded-full hover:bg-neutral-800 transition-colors"
+                      >
+                        Show All Orders
+                      </button>
+                    </div>
+                  ) : (
+                    'No matching orders found.'
+                  )}
                 </td>
               </tr>
             ) : (
-              filteredOrders.map((order) => (
-                <tr 
-                  key={order.id} 
-                  onClick={() => openModal(order)}
-                  className="hover:bg-[#F5F5F7]/50 transition-colors cursor-pointer"
-                >
-                  <td className="py-4 px-6">
-                    <div className="font-semibold text-black text-sm mb-1 uppercase tracking-wider">#{order.id}</div>
-                    <div className="text-xs text-[#86868b]">
-                      {new Date(order.created_at).toLocaleDateString()}
-                    </div>
-                  </td>
+              filteredOrders.map((order) => {
+                const isPaid = isOrderProductPaid(order);
+                return (
+                  <tr 
+                    key={order.id} 
+                    onClick={() => openModal(order)}
+                    className="hover:bg-[#F5F5F7]/50 transition-colors cursor-pointer"
+                  >
+                    <td className="py-4 px-6">
+                      {isPaid ? (
+                        <div className="font-semibold text-black text-sm mb-1 uppercase tracking-wider">#{order.id}</div>
+                      ) : (
+                        <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[10px] font-bold uppercase tracking-wider border border-neutral-200">
+                            No Order ID
+                          </span>
+                          <span className="text-[11px] font-medium text-amber-600">Unpaid</span>
+                        </div>
+                      )}
+                      <div className="text-xs text-[#86868b]">
+                        {order.created_at ? new Date(order.created_at).toLocaleDateString() : '—'}
+                      </div>
+                    </td>
                   <td className="py-4 px-6">
                     <div className="font-medium text-black text-sm">{order.customer_name}</div>
                     <div className="text-xs text-[#86868b]">{order.customer_email}</div>
@@ -292,7 +315,8 @@ export default function OrderManager({ onAddOrder }) {
                     <StatusBadge status={order.order_status} />
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
@@ -308,9 +332,13 @@ export default function OrderManager({ onAddOrder }) {
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-[#d2d2d7]/50 flex justify-between items-center bg-[#FAFAFA]">
               <div>
-                <h3 className="text-lg font-semibold text-black">Order #{selectedOrder.id.toUpperCase()}</h3>
+                <h3 className="text-lg font-semibold text-black">
+                  {isOrderProductPaid(selectedOrder)
+                    ? `Order #${selectedOrder.id.toUpperCase()}`
+                    : 'Unpaid Checkout — No Order ID Assigned'}
+                </h3>
                 <p className="text-sm text-[#86868b]">
-                  Placed on {new Date(selectedOrder.created_at).toLocaleString()}
+                  Placed on {selectedOrder.created_at ? new Date(selectedOrder.created_at).toLocaleString() : '—'}
                 </p>
               </div>
               <button 
@@ -345,34 +373,42 @@ export default function OrderManager({ onAddOrder }) {
 
                       {/* Confirmation Email Status & Action */}
                       <div className="pt-3 border-t border-[#d2d2d7]/50">
-                        <div className="flex items-center justify-between text-xs mb-2">
-                          <span className="text-[#86868b]">Confirmation Email:</span>
-                          <span className={`font-semibold ${selectedOrder.confirmation_email_sent ? 'text-emerald-600' : 'text-amber-600'}`}>
-                            {selectedOrder.confirmation_email_sent ? 'Sent ✓' : 'Not Confirmed / Failed'}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleResendEmail(selectedOrder.id)}
-                          disabled={resendingEmail === selectedOrder.id}
-                          className="w-full py-2 px-3 bg-black hover:bg-neutral-800 text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                        >
-                          {resendingEmail === selectedOrder.id ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              <span>Sending...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Mail className="w-3.5 h-3.5" />
-                              <span>Resend Confirmation Email</span>
-                            </>
-                          )}
-                        </button>
-                        {emailMessage && (
-                          <p className={`text-xs text-center mt-2 font-medium ${emailMessage.type === 'success' ? 'text-emerald-600' : 'text-red-500'}`}>
-                            {emailMessage.text}
-                          </p>
+                        {isOrderProductPaid(selectedOrder) ? (
+                          <>
+                            <div className="flex items-center justify-between text-xs mb-2">
+                              <span className="text-[#86868b]">Confirmation Email:</span>
+                              <span className={`font-semibold ${selectedOrder.confirmation_email_sent ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                {selectedOrder.confirmation_email_sent ? 'Sent ✓' : 'Not Confirmed / Failed'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleResendEmail(selectedOrder.id)}
+                              disabled={resendingEmail === selectedOrder.id}
+                              className="w-full py-2 px-3 bg-black hover:bg-neutral-800 text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                            >
+                              {resendingEmail === selectedOrder.id ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Sending...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Mail className="w-3.5 h-3.5" />
+                                  <span>Resend Confirmation Email</span>
+                                </>
+                              )}
+                            </button>
+                            {emailMessage && (
+                              <p className={`text-xs text-center mt-2 font-medium ${emailMessage.type === 'success' ? 'text-emerald-600' : 'text-red-500'}`}>
+                                {emailMessage.text}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                            Order ID & confirmation email are assigned only after product payment is confirmed.
+                          </div>
                         )}
                       </div>
                     </div>
@@ -397,12 +433,15 @@ export default function OrderManager({ onAddOrder }) {
                       <CreditCard className="w-4 h-4" /> Payment Details
                     </h4>
                     <div className="space-y-3 text-sm">
-                      <div><span className="text-[#86868b]">Status:</span> <StatusBadge status={selectedOrder.order_status} /></div>
-                      <div><span className="text-[#86868b]">Method:</span> <span className="font-medium text-black uppercase">{selectedOrder.payment_method}</span></div>
+                      <div><span className="text-[#86868b]">Order Status:</span> <StatusBadge status={selectedOrder.order_status} /></div>
+                      <div><span className="text-[#86868b]">Product Payment:</span> <StatusBadge status={selectedOrder.product_payment_status || 'PENDING'} /></div>
+                      <div><span className="text-[#86868b]">Method:</span> <span className="font-medium text-black uppercase">{selectedOrder.payment_method || 'Razorpay'}</span></div>
+                      {selectedOrder.razorpay_order_id && (
+                        <div><span className="text-[#86868b]">Razorpay Order ID:</span> <span className="font-medium text-black block">{selectedOrder.razorpay_order_id}</span></div>
+                      )}
                       {selectedOrder.razorpay_payment_id && (
                         <>
                           <div className="pt-2 border-t border-[#d2d2d7]/50"><span className="text-[#86868b]">Razorpay Payment ID:</span> <span className="font-medium text-black block">{selectedOrder.razorpay_payment_id}</span></div>
-                          <div><span className="text-[#86868b]">Razorpay Order ID:</span> <span className="font-medium text-black block">{selectedOrder.razorpay_order_id}</span></div>
                           <div className="flex items-center gap-1 mt-1 text-xs text-[#86868b]">
                             <Clock className="w-3 h-3" /> Verified at {new Date(selectedOrder.updated_at).toLocaleString()}
                           </div>
@@ -448,7 +487,7 @@ export default function OrderManager({ onAddOrder }) {
                         </div>
                       )}
                       <div className="flex justify-between font-semibold text-black text-base pt-2 border-t border-[#d2d2d7]/30">
-                        <span>Paid Amount</span>
+                        <span>{isOrderProductPaid(selectedOrder) ? 'Paid Amount' : 'Payable Amount (Unpaid)'}</span>
                         <span>{formatCurrency(selectedOrder.payable_amount || selectedOrder.total_amount || 0, (selectedOrder.shipping_address?.country || selectedOrder.customer_country) === 'USA' ? 'USD' : 'INR')}</span>
                       </div>
                     </div>

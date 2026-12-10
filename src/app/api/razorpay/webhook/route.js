@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { adminDb } from '@/lib/firebase-admin';
 import { PRODUCT_PAYMENT_STATUS, INVOICE_PAYMENT_STATUS, ORDER_STATUS } from '@/lib/shipping-constants';
-// Note: Uncomment or import email service here when ready to send receipts
-// import { sendPaymentReceipt } from '@/lib/email-service';
+import {
+  confirmAndAssignOrderId,
+  sendConfirmationEmailsForOrder,
+} from '@/lib/confirm-order-payment';
 
 export async function POST(request) {
   try {
@@ -47,84 +49,47 @@ export async function POST(request) {
         throw new Error('Database not connected.');
       }
 
-      // Find order by razorpay_order_id
-      const ordersRef = adminDb.collection('orders');
-      const snapshot = await ordersRef.where('razorpay_order_id', '==', razorpayOrderId).get();
+      // Extract payment details for receipt
+      const paymentDetails = {
+        method: paymentEntity.method,
+        bank: paymentEntity.bank || null,
+        wallet: paymentEntity.wallet || null,
+        vpa: paymentEntity.vpa || null,
+        card_last4: paymentEntity.card ? paymentEntity.card.last4 : null,
+        card_network: paymentEntity.card ? paymentEntity.card.network : null,
+        amount: paymentEntity.amount / 100, // stored in paise, convert to INR
+      };
 
-      if (snapshot.empty) {
+      const result = await confirmAndAssignOrderId({
+        adminDb,
+        razorpayOrderId,
+        razorpayPaymentId,
+        paymentDetails,
+      });
+
+      if (result.status === 'NOT_FOUND') {
         console.warn(`Webhook: Order with razorpay_order_id ${razorpayOrderId} not found.`);
         return NextResponse.json({ success: true, message: 'Order not found, but webhook received.' });
       }
 
-      const orderDoc = snapshot.docs[0];
-      const orderData = orderDoc.data();
-      const isAlreadyConfirmed = orderData.product_payment_status === PRODUCT_PAYMENT_STATUS.CONFIRMED;
-
-      if (!isAlreadyConfirmed) {
-        // Extract payment details for receipt
-        const paymentDetails = {
-          method: paymentEntity.method,
-          bank: paymentEntity.bank || null,
-          wallet: paymentEntity.wallet || null,
-          vpa: paymentEntity.vpa || null,
-          card_last4: paymentEntity.card ? paymentEntity.card.last4 : null,
-          card_network: paymentEntity.card ? paymentEntity.card.network : null,
-          amount: paymentEntity.amount / 100, // stored in paise, convert to INR
-        };
-
-        await orderDoc.ref.update({
-          order_status: ORDER_STATUS.PRODUCT_PAID,
-          product_payment_status: PRODUCT_PAYMENT_STATUS.CONFIRMED,
-          razorpay_payment_id: razorpayPaymentId,
-          payment_details: paymentDetails,
-          updated_at: new Date().toISOString(),
-        });
-
-        console.log(`Webhook: Order ${orderDoc.id} confirmed via payment.captured`);
+      const { finalOrderId, orderData } = result;
+      if (result.status === 'CONFIRMED') {
+        console.log(`Webhook: Order ${finalOrderId} confirmed and assigned ID via payment.captured`);
       } else {
-        console.log(`Webhook: Order ${orderDoc.id} already confirmed.`);
+        console.log(`Webhook: Order ${finalOrderId} already confirmed.`);
       }
 
-      // ── Send Confirmation Email if not already sent ──
-      if (!orderData.confirmation_email_sent) {
-        try {
-          const { sendOrderConfirmationEmail, sendAdminOrderNotificationEmail } = await import('@/lib/email-service');
-          const currencySymbol = '₹';
-          
-          await sendOrderConfirmationEmail({
-            customerEmail: orderData.customer_email,
-            customerName: orderData.customer_name,
-            orderId: orderDoc.id,
-            items: orderData.items,
-            payableAmount: orderData.payable_amount,
-            shippingAddress: orderData.shipping_address,
-            currencySymbol
-          });
-          
-          await sendAdminOrderNotificationEmail({
-            orderId: orderDoc.id,
-            customerName: orderData.customer_name,
-            customerEmail: orderData.customer_email,
-            customerPhone: orderData.customer_phone || (orderData.shipping_address && orderData.shipping_address.phone),
-            items: orderData.items,
-            itemsCount: orderData.items_count,
-            payableAmount: orderData.payable_amount,
-            currencySymbol,
-            shippingAddress: orderData.shipping_address
-          });
+      // Send confirmation email if this webhook performed confirmation, OR if verify-payment explicitly failed email
+      const lockAgeMs = orderData.confirmation_email_lock_at
+        ? Date.now() - Date.parse(orderData.confirmation_email_lock_at)
+        : Infinity;
+      const shouldFallbackEmail =
+        result.status === 'CONFIRMED' ||
+        (orderData.confirmation_email_sent === false) ||
+        (!orderData.confirmation_email_sent && lockAgeMs > 20000);
 
-          await orderDoc.ref.update({
-            confirmation_email_sent: true,
-            confirmation_email_sent_at: new Date().toISOString(),
-          });
-          console.log(`Webhook: Successfully sent confirmation email for ${orderDoc.id}`);
-        } catch (emailErr) {
-          console.error(`Webhook: Failed to send order emails for ${orderDoc.id}:`, emailErr);
-          await orderDoc.ref.update({
-            confirmation_email_sent: false,
-            confirmation_email_error: emailErr.message || 'Unknown email error',
-          });
-        }
+      if (shouldFallbackEmail) {
+        await sendConfirmationEmailsForOrder(adminDb, finalOrderId, orderData);
       }
 
     } else if (event.event === 'payment.failed') {

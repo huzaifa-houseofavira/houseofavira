@@ -39,12 +39,12 @@ export async function GET(request) {
         .filter((order) => order.order_status !== ORDER_STATUS.CANCELLED);
     } else {
       // No filter — return all orders (most-recent first by created_at)
-      const snapshot = await adminDb
-        .collection('orders')
-        .orderBy('created_at', 'desc')
-        .get();
+      // Sort in memory so documents missing created_at are never excluded by Firestore orderBy
+      const snapshot = await adminDb.collection('orders').get();
 
-      orders = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      orders = snapshot.docs
+        .map((doc) => ({ id: doc.id, ...doc.data() }))
+        .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
     }
 
     return NextResponse.json(

@@ -129,7 +129,12 @@ export default function AccountPage() {
             });
             const verifyData = await verifyRes.json();
             if (verifyData.success) {
-              window.location.reload();
+              const finalOrderId = verifyData.db_order_id || verifyData.order_id;
+              if (finalOrderId) {
+                router.push(`/order-success?orderId=${finalOrderId}`);
+              } else {
+                window.location.reload();
+              }
             } else {
               alert('Payment verification failed: ' + verifyData.message);
             }
@@ -285,11 +290,14 @@ export default function AccountPage() {
               <div className="space-y-4">
                 {orders.map(order => {
                   const colors = getStatusColor(order.order_status);
+                  const isPaid = order.product_payment_status === 'CONFIRMED';
                   return (
                     <div key={order.id} className="border border-black/10 p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:border-black/30 transition-colors bg-white">
                       <div>
                         <div className="flex items-center gap-3 mb-2">
-                          <span className="font-dm-sans font-bold text-black uppercase tracking-wider text-xs">Order #{order.id.slice(-6)}</span>
+                          <span className="font-dm-sans font-bold text-black uppercase tracking-wider text-xs">
+                            {isPaid ? `Order #${order.id}` : 'Payment Pending'}
+                          </span>
                           <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-widest border ${colors.bg} ${colors.text} ${colors.border}`}>
                             {ORDER_STATUS_LABELS[order.order_status] || order.order_status}
                           </span>
@@ -304,7 +312,7 @@ export default function AccountPage() {
                           <p className="font-dm-sans font-bold text-lg text-black">
                             {formatCurrency(order.payable_amount, 'INR')}
                           </p>
-                          {order.product_payment_status === 'PENDING' && (
+                          {(order.product_payment_status === 'PENDING' || order.product_payment_status === 'FAILED') && (
                             <button
                               onClick={() => handleRetryPayment(order.id)}
                               className="mt-2 inline-block text-[9px] font-bold uppercase tracking-widest bg-[#8A001A] text-white px-3 py-1 hover:bg-[#8A001A]/80 transition-colors"

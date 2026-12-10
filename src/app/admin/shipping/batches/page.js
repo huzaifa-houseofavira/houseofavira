@@ -61,11 +61,14 @@ export default function BatchesPage() {
   };
 
   const filteredBatches = batches.filter(batch => {
-    if (!search) return true;
-    const s = search.replace(/#/g, '').toLowerCase();
+    const trimmed = search.trim();
+    if (!trimmed) return true;
+    const s = trimmed.replace(/#/g, '').trim().toLowerCase();
+    if (!s) return true;
     return (
-      isOrderIdMatch(batch.id, search) ||
-      batch.batch_name?.toLowerCase().includes(s)
+      isOrderIdMatch(batch.id, trimmed) ||
+      batch.batch_name?.toLowerCase().includes(s) ||
+      (Array.isArray(batch.order_ids) && batch.order_ids.some(oid => isOrderIdMatch(oid, trimmed)))
     );
   });
 

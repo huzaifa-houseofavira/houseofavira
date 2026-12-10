@@ -107,11 +107,13 @@ export default function InvoicesPage() {
     }
     
     // Search filter
-    if (!search) return true;
-    const s = search.replace(/#/g, '').toLowerCase();
+    const trimmed = search.trim();
+    if (!trimmed) return true;
+    const s = trimmed.replace(/#/g, '').trim().toLowerCase();
+    if (!s) return true;
     return (
       inv.invoice_number?.toLowerCase().includes(s) ||
-      isOrderIdMatch(inv.order_id, search) ||
+      isOrderIdMatch(inv.order_id, trimmed) ||
       inv.customer_name?.toLowerCase().includes(s) ||
       inv.customer_email?.toLowerCase().includes(s)
     );

@@ -24,7 +24,10 @@ export async function POST(request) {
 
     const data = orderDoc.data();
 
-    if (data.product_payment_status !== PRODUCT_PAYMENT_STATUS.PENDING) {
+    if (
+      data.product_payment_status !== PRODUCT_PAYMENT_STATUS.PENDING &&
+      data.product_payment_status !== PRODUCT_PAYMENT_STATUS.FAILED
+    ) {
       return NextResponse.json({ success: false, message: 'Order is not pending payment.' }, { status: 400 });
     }
 

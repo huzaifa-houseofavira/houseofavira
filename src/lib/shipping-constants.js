@@ -155,6 +155,20 @@ export function generateInvoiceNumber() {
 }
 
 /**
+ * Returns true if the order's product payment is confirmed.
+ */
+export function isOrderProductPaid(order) {
+  return order?.product_payment_status === PRODUCT_PAYMENT_STATUS.CONFIRMED;
+}
+
+/**
+ * Returns true if an ID follows the official HOA sequential order format (e.g. HOA001).
+ */
+export function isOfficialOrderId(id) {
+  return /^HOA\d+$/i.test(String(id || '').trim());
+}
+
+/**
  * Normalizes an order ID or search string for robust matching.
  * Removes spaces, dashes, hashes, and leading zeros from the numeric part.
  * e.g., "#HOR-031" -> "hor31"
@@ -169,8 +183,69 @@ export function normalizeOrderId(id) {
 
 /**
  * Checks if search string robustly matches an orderId.
+ * Supports prefixes, dashes, hashes, missing/present leading zeros, and numeric-only searches.
  */
 export function isOrderIdMatch(orderId, searchStr) {
   if (!orderId || !searchStr) return false;
-  return normalizeOrderId(orderId).includes(normalizeOrderId(searchStr));
+  const rawOrder = orderId.toString().replace(/[\s#-]/g, '').toLowerCase();
+  const rawSearch = searchStr.toString().replace(/[\s#-]/g, '').toLowerCase();
+  if (!rawSearch) return false;
+
+  // Direct substring match catches "#HOA064", "HOA064", "064", "64", "HOA0", "HOA06"
+  if (rawOrder.includes(rawSearch)) return true;
+
+  // Zero-stripped match catches "hoa64" <-> "HOA064", "hoa 5" <-> "HOA005"
+  const normOrder = normalizeOrderId(orderId);
+  const normSearch = normalizeOrderId(searchStr);
+  if (normSearch && normOrder.includes(normSearch)) return true;
+
+  // Numeric-only search with leading zeros catches "005" -> "5" against "hoa5"
+  if (/^\d+$/.test(rawSearch)) {
+    const strippedDigits = rawSearch.replace(/^0+(?=\d)/, '');
+    if (strippedDigits && normOrder.includes(strippedDigits)) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Unified order search matcher for Admin Orders and Shipping tabs.
+ */
+export function matchesOrderSearch(order, searchTerm, { onlyConfirmedIdForHoa = false } = {}) {
+  const trimmed = (searchTerm || '').trim();
+  if (!trimmed) return true;
+
+  const cleanText = trimmed.replace(/^#+/, '').trim().toLowerCase();
+  if (!cleanText) return true;
+
+  const isPaid = isOrderProductPaid(order);
+  const allowDocIdMatch = onlyConfirmedIdForHoa
+    ? (isPaid || !isOfficialOrderId(order.id))
+    : true;
+
+  if (
+    (allowDocIdMatch && isOrderIdMatch(order.id, trimmed)) ||
+    (isPaid && isOrderIdMatch(order.temp_order_id, trimmed)) ||
+    isOrderIdMatch(order.razorpay_order_id, trimmed) ||
+    isOrderIdMatch(order.razorpay_payment_id, trimmed)
+  ) {
+    return true;
+  }
+
+  const digitsSearch = cleanText.replace(/\D/g, '');
+  const phone = String(order.customer_phone || order.shipping_address?.phone || '');
+  const phoneDigits = phone.replace(/\D/g, '');
+
+  return Boolean(
+    order.customer_name?.toLowerCase().includes(cleanText) ||
+    order.customer_email?.toLowerCase().includes(cleanText) ||
+    phone.toLowerCase().includes(cleanText) ||
+    (digitsSearch.length >= 3 && phoneDigits.includes(digitsSearch)) ||
+    order.customer_country?.toLowerCase().includes(cleanText) ||
+    order.customer_instagram?.toLowerCase().includes(cleanText) ||
+    order.instagram?.toLowerCase().includes(cleanText) ||
+    order.shipping_address?.city?.toLowerCase().includes(cleanText) ||
+    order.shipping_address?.pincode?.toString().toLowerCase().includes(cleanText) ||
+    order.items?.some(item => (item.name || item.title || '').toLowerCase().includes(cleanText))
+  );
 }
