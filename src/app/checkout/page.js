@@ -13,6 +13,7 @@ import { db } from '@/lib/firebase';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useRouter } from 'next/navigation';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
+import { trackBeginCheckout, trackPurchase } from '@/lib/analytics';
 
 
 
@@ -140,7 +141,16 @@ export default function CheckoutPage() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [pendingPayment, setPendingPayment] = useState(null);
+  const hasTrackedCheckoutRef = useRef(false);
   const router = useRouter();
+
+  // Track begin_checkout once when checkout loads with items
+  useEffect(() => {
+    if (mounted && cart.length > 0 && !hasTrackedCheckoutRef.current) {
+      hasTrackedCheckoutRef.current = true;
+      trackBeginCheckout(cart, totalPayable, appliedCoupon?.code || null);
+    }
+  }, [mounted, cart, totalPayable, appliedCoupon]);
 
   // Clear pending payment if cart changes
   useEffect(() => {
@@ -288,6 +298,13 @@ export default function CheckoutPage() {
 
             const verifyData = await verifyRes.json();
             if (verifyData.success) {
+              const finalOrderId = verifyData.db_order_id || verifyData.order_id || db_order_id;
+              trackPurchase({
+                transactionId: finalOrderId,
+                items: cart,
+                value: totalPayable,
+                coupon: appliedCoupon?.code || null,
+              });
               // Clear cart using the store action to sync with Firestore
               if (typeof clearCart === 'function') {
                 await clearCart();
@@ -295,7 +312,6 @@ export default function CheckoutPage() {
                 useCartStore.setState({ cart: [], discountAmount: 0, appliedCoupon: null });
               }
               // Redirect to success page with the finalized #HOA order ID
-              const finalOrderId = verifyData.db_order_id || verifyData.order_id || db_order_id;
               router.push(`/order-success?orderId=${finalOrderId}`);
             } else {
               alert('Payment verification failed: ' + verifyData.message);

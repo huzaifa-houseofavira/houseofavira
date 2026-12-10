@@ -56,6 +56,7 @@ export default function ProductOptionsModal() {
     const success = await addToCart({
       id: product.id,
       title: product.name || product.title,
+      category: product.category,
       price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: selectedImage,
       color: selectedColor?.colorName || selectedColor?.color || null,
@@ -80,6 +81,7 @@ export default function ProductOptionsModal() {
     const success = await addToCart({
       id: product.id,
       title: product.name || product.title,
+      category: product.category,
       price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: selectedImage,
       color: selectedColor?.colorName || selectedColor?.color || null,

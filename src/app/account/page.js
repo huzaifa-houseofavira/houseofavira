@@ -9,6 +9,7 @@ import AddressManager from '@/components/profile/AddressManager';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { getStatusColor, ORDER_STATUS_LABELS, formatCurrency } from '@/lib/shipping-constants';
+import { trackPurchase } from '@/lib/analytics';
 import Script from 'next/script';
 
 export default function AccountPage() {
@@ -130,7 +131,14 @@ export default function AccountPage() {
             const verifyData = await verifyRes.json();
             if (verifyData.success) {
               const finalOrderId = verifyData.db_order_id || verifyData.order_id;
+              const retriedOrder = orders.find((o) => o.id === orderId);
               if (finalOrderId) {
+                trackPurchase({
+                  transactionId: finalOrderId,
+                  items: retriedOrder?.items || [],
+                  value: Number(retriedOrder?.payable_amount) || amount / 100,
+                  coupon: retriedOrder?.coupon_code || null,
+                });
                 router.push(`/order-success?orderId=${finalOrderId}`);
               } else {
                 window.location.reload();

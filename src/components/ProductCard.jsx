@@ -48,6 +48,7 @@ export default function ProductCard({ product }) {
       await addToCart({ 
         id: product.id, 
         title: product.name || product.title, 
+        category: product.category,
         price: product.price, 
         image: product.imageUrl || (product.images && product.images[0]),
         availableSizes: product.sizes || []

@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, use, useRef } from 'react';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
+import { trackViewItem } from '@/lib/analytics';
 import { getCachedProducts } from '@/lib/products-cache';
 
 import { useWishlistStore } from '@/store/wishlistStore';
@@ -39,6 +40,7 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
 
   const { openQuickAdd } = useQuickAddStore();
   const { addRecentlyViewed } = useRecentlyViewedStore();
+  const lastTrackedProductIdRef = useRef(null);
 
   const hasOptions = (product?.swatches && product.swatches.length > 0) || (product?.sizes && product.sizes.length > 0) || (product?.variants && product.variants.length > 0);
 
@@ -59,6 +61,7 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
     await addToCart({
       id: product.id,
       title: product.name,
+      category: product.category,
       price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: productImage,
       size: selectedSize,
@@ -84,6 +87,7 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
     const success = await addToCart({
       id: product.id,
       title: product.name,
+      category: product.category,
       price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
       image: productImage,
       size: selectedSize,
@@ -111,6 +115,10 @@ export default function ProductClient({ params: paramsPromise, initialProduct = 
         if (productData) {
           setProduct(productData);
           addRecentlyViewed(productData);
+          if (lastTrackedProductIdRef.current !== productData.id) {
+            lastTrackedProductIdRef.current = productData.id;
+            trackViewItem(productData);
+          }
           if (productData.variants && productData.variants.length > 0) setSelectedVariant(productData.variants[0]); if (productData.sizes && productData.sizes.length > 0) setSelectedSize(productData.sizes[0]);
           if (productData.swatches && productData.swatches.length > 0) setSelectedColor(productData.swatches[0].color);
 

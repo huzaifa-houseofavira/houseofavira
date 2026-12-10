@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot, updateDoc, arrayUnion, arrayRemove, setDoc } from 'firebase/firestore';
+import { trackAddToWishlist } from '@/lib/analytics';
 
 export const useWishlistStore = create((set, get) => ({
   wishlist: [],
@@ -59,6 +60,7 @@ export const useWishlistStore = create((set, get) => ({
       set({ wishlist: wishlist.filter(item => item.id !== product.id) });
     } else {
       set({ wishlist: [...wishlist, product] });
+      trackAddToWishlist(product);
     }
 
     // Persist to Firestore

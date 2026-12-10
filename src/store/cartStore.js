@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot, setDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { trackAddToCart } from '@/lib/analytics';
 
 const parsePrice = (val) => {
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -107,6 +108,7 @@ export const useCartStore = create((set, get) => ({
         cartItemId,
         id: product.id,
         title: String(product.title || product.name || 'Item'),
+        category: product.category || null,
         price: parsePrice(product.price),
         image: typeof (product.image || product.images?.[0]) === 'string' ? (product.image || product.images?.[0]) : null,
         size: product.size || null,
@@ -119,6 +121,16 @@ export const useCartStore = create((set, get) => ({
     // Optimistic UI update
     set({ cart: newCart, isOpen: true }); // Open cart when item is added
     get().recalculateCoupon();
+
+    trackAddToCart({
+      id: product.id,
+      name: product.title || product.name,
+      category: product.category,
+      price: parsePrice(product.price),
+      color: product.color,
+      size: product.size,
+      quantity: Number(product.quantity) > 0 ? Math.floor(Number(product.quantity)) : 1,
+    });
 
     // Persist to Firestore
     try {
