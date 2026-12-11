@@ -8,6 +8,7 @@ import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { LiquidButton } from '@/components/ui/liquid-button';
+import { ShaderBackground } from '@/components/ui/red-in-black';
 
 export default function Register() {
   const [name, setName] = useState('');
@@ -56,7 +57,9 @@ export default function Register() {
   };
 
   return (
-    <>
+    <div className="relative flex-1 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-black overflow-hidden">
+      <ShaderBackground className="absolute inset-0 w-full h-full" />
+      <div className="relative z-10 max-w-md w-full space-y-8 bg-black/40 backdrop-blur-2xl p-10 rounded-3xl shadow-[0_8px_32px_0_rgba(0,0,0,0.37)] border border-white/20">
       <div className="text-center">
         <h2 className="text-2xl font-serif tracking-tight text-white">Create Account</h2>
         <p className="mt-2 text-sm text-white/70">
@@ -135,6 +138,7 @@ export default function Register() {
           />
         </div>
       </form>
-    </>
+      </div>
+    </div>
   );
 }
