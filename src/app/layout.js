@@ -1,46 +1,9 @@
-﻿import { Geist, Geist_Mono, Playfair_Display, Cormorant_Garamond, DM_Sans, Montserrat } from "next/font/google";
+﻿import dynamic from 'next/dynamic';
 import AuthProvider from "@/components/AuthProvider";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import Script from "next/script";
 import "./globals.css";
-
-const montserrat = Montserrat({
-  variable: "--font-montserrat",
-  subsets: ["latin"],
-  display: 'swap',
-});
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-  display: 'swap',
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-  display: 'swap',
-});
-
-const playfair = Playfair_Display({
-  variable: "--font-playfair",
-  subsets: ["latin"],
-  display: 'swap',
-});
-
-const cormorant = Cormorant_Garamond({
-  weight: ["400", "700"],
-  variable: "--font-cormorant",
-  subsets: ["latin"],
-  display: 'swap',
-});
-
-const dmSans = DM_Sans({
-  variable: "--font-dm-sans",
-  subsets: ["latin"],
-  display: 'swap',
-});
 
 export const metadata = {
   metadataBase: new URL("https://houseofavira.shop"),
@@ -127,8 +90,6 @@ export const metadata = {
     ],
   },
 };
-
-import dynamic from 'next/dynamic';
 
 const ProductOptionsModal = dynamic(() => import("@/components/ProductOptionsModal"));
 const Chatbot = dynamic(() => import("@/components/Chatbot"));
@@ -235,9 +196,11 @@ export default function RootLayout({ children }) {
   return (
     <html
       lang="en-IN"
-      className={`${geistSans.variable} ${geistMono.variable} ${playfair.variable} ${cormorant.variable} ${dmSans.variable} ${montserrat.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <Script
           id="google-tag-manager"
           src="https://www.googletagmanager.com/gtm.js?id=GTM-TBM5JB25"

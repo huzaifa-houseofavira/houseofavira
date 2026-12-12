@@ -1,5 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Syne:wght@600;700;800&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Geist+Mono:wght@100..900&family=Geist:wght@100..900&family=Montserrat:ital,wght@0,100..900;1,100..900&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap');
 @import url('https://api.fontshare.com/v2/css?f[]=gambetta@400,401,700,701&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -59,13 +60,15 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
   --font-serif: 'Gambetta', serif;
   --font-gambetta: 'Gambetta', serif;
+  --font-cormorant: 'Cormorant Garamond', Georgia, serif;
   --font-cormorant-garamond: 'Cormorant Garamond', serif;
   --font-lato: 'Lato', sans-serif;
   --font-heading: var(--font-sans);
-  --font-dm-sans: var(--font-dm-sans);
+  --font-dm-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-montserrat: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-chillax: 'Chillax', sans-serif;
   --font-perandory: 'Perandory', sans-serif;
   --font-symphony: 'Symphony', cursive;
@@ -159,6 +162,12 @@ html {
 }
 
 :root {
+  --font-geist-sans: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-geist-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-playfair: 'Playfair Display', Georgia, serif;
+  --font-cormorant: 'Cormorant Garamond', Georgia, serif;
+  --font-dm-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-montserrat: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);

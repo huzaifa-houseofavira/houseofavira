@@ -288,93 +288,87 @@ export default function Login() {
   return (
     <>
       {/* ════════════════════════════════════════════════════════════════
-          MOBILE DESIGN (< lg): Apple Frosted Full-Bleed Minimalist UI
+          MOBILE DESIGN (< lg): Apple Frosted Minimalist UI (No Image BG)
          ════════════════════════════════════════════════════════════════ */}
       <div
-        className="lg:hidden relative flex-1 flex flex-col justify-between min-h-[calc(100svh-84px)] overflow-hidden bg-[#1D050A] px-7 pt-12 pb-10"
+        className="lg:hidden relative flex-1 flex flex-col justify-between min-h-[calc(100svh-84px)] overflow-hidden bg-[#B5ABA4] px-7 pt-14 pb-10"
         style={{ fontFamily: 'var(--font-dm-sans), "DM Sans", sans-serif' }}
       >
-        {/* Soft editorial backdrop image + Apple ultra-blur glass layer */}
-        <Image
-          src="/images/login-hero.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          loading="eager"
-          unoptimized
+        {/* Soft Apple translucent frosted warm-taupe & stone mesh backdrop */}
+        <div
           aria-hidden="true"
-          className="object-cover object-center scale-110 select-none pointer-events-none"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage: [
+              'radial-gradient(115% 75% at 16% 24%, rgba(212, 179, 158, 0.92) 0%, rgba(196, 173, 160, 0.45) 48%, transparent 78%)',
+              'radial-gradient(95% 85% at 94% 14%, rgba(212, 212, 210, 0.78) 0%, rgba(184, 182, 181, 0.35) 55%, transparent 82%)',
+              'radial-gradient(120% 82% at 62% 92%, rgba(130, 128, 130, 0.9) 0%, rgba(154, 149, 148, 0.45) 55%, transparent 86%)',
+              'radial-gradient(70% 55% at 14% 48%, rgba(138, 0, 26, 0.08) 0%, transparent 72%)',
+            ].join(', '),
+          }}
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 backdrop-blur-[46px] backdrop-saturate-150 bg-gradient-to-b from-[#2A1418]/60 via-[#382326]/45 to-[#160A0D]/75"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-20 w-72 h-72 rounded-full bg-[#D8B4AC]/25 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-[#8A001A]/35 blur-3xl"
+          className="pointer-events-none absolute inset-0 backdrop-blur-[56px] bg-white/[0.06]"
         />
 
         {/* Top / Main Mobile Form Content */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full max-w-[380px] mx-auto my-auto"
+          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-10 w-full max-w-[360px] mx-auto my-auto"
         >
-          <p className="font-perandory text-[10px] uppercase tracking-[0.32em] text-white/65 mb-3">
+          <p className="font-perandory text-[9.5px] uppercase tracking-[0.34em] text-white/75 mb-2.5">
             House of Avira
           </p>
 
           {showGoogleExtraForm ? (
-            <h1 className="font-perandory text-[34px] leading-[1.08] tracking-[0.02em] text-white mb-10">
+            <h1 className="font-perandory text-[34px] leading-[1.08] tracking-[0.02em] text-white drop-shadow-[0_1px_12px_rgba(0,0,0,0.08)] mb-11">
               Complete
               <br />
-              <span className="font-aston-script text-[42px] leading-[0.9] font-normal tracking-normal text-white/95">
+              <span className="font-aston-script text-[44px] leading-[0.86] font-normal tracking-normal text-white">
                 your profile
               </span>
             </h1>
           ) : (
-            <h1 className="font-perandory text-[34px] leading-[1.08] tracking-[0.02em] text-white mb-10">
+            <h1 className="font-perandory text-[34px] leading-[1.08] tracking-[0.02em] text-white drop-shadow-[0_1px_12px_rgba(0,0,0,0.08)] mb-11">
               Log into
               <br />
               your{' '}
-              <span className="font-aston-script text-[44px] leading-[0.85] font-normal tracking-normal text-white/95">
+              <span className="font-aston-script text-[46px] leading-[0.82] font-normal tracking-normal text-white">
                 account
               </span>
             </h1>
           )}
 
           {error && (
-            <div className="mb-5 rounded-2xl border border-white/25 bg-[#8A001A]/45 backdrop-blur-xl px-4 py-2.5 text-[12.5px] font-medium text-white">
+            <div className="mb-5 rounded-2xl border border-white/35 bg-[#8A001A]/65 backdrop-blur-xl px-4 py-2.5 text-[12.5px] font-medium text-white shadow-sm">
               {error}
             </div>
           )}
 
           {resetEmailSent && (
-            <div className="mb-5 rounded-2xl border border-emerald-300/35 bg-emerald-500/20 backdrop-blur-xl px-4 py-2.5 text-[12.5px] font-medium text-emerald-50">
+            <div className="mb-5 rounded-2xl border border-emerald-200/50 bg-emerald-700/45 backdrop-blur-xl px-4 py-2.5 text-[12.5px] font-medium text-white shadow-sm">
               Password reset email sent! Check your inbox and spam folder.
             </div>
           )}
 
           {showGoogleExtraForm ? (
             <form className="space-y-6" onSubmit={handleGoogleExtraSubmit}>
-              <div className="border-b border-white/35 focus-within:border-white transition-colors pb-2">
+              <div className="border-b border-white/60 focus-within:border-white transition-colors pb-2.5">
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Full Name"
-                  className="w-full bg-transparent text-[15px] text-white placeholder:text-white/65 focus:outline-none"
+                  className="w-full bg-transparent text-[15px] text-white placeholder:text-white/80 focus:outline-none"
                 />
               </div>
 
-              <div className="flex items-center border-b border-white/35 focus-within:border-white transition-colors pb-2">
-                <span className="text-[14px] text-white/75 pr-3">+91</span>
+              <div className="flex items-center border-b border-white/60 focus-within:border-white transition-colors pb-2.5">
+                <span className="text-[14px] text-white/85 pr-3">+91</span>
                 <input
                   type="tel"
                   required
@@ -383,7 +377,7 @@ export default function Login() {
                     setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
                   }
                   placeholder="Phone Number"
-                  className="w-full bg-transparent text-[15px] text-white placeholder:text-white/65 focus:outline-none"
+                  className="w-full bg-transparent text-[15px] text-white placeholder:text-white/80 focus:outline-none"
                 />
               </div>
 
@@ -391,9 +385,8 @@ export default function Login() {
                 type="submit"
                 disabled={loading}
                 whileTap={loading ? undefined : { scale: 0.985 }}
-                className="relative overflow-hidden w-full h-[52px] rounded-full bg-[#1C1A1D]/90 border border-white/20 text-white font-perandory text-[13px] tracking-[0.18em] uppercase shadow-[0_14px_32px_-8px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.28)] backdrop-blur-2xl disabled:opacity-60 cursor-pointer"
+                className="relative overflow-hidden w-full h-[52px] rounded-full bg-[#1F1E24] border border-white/15 text-white font-perandory text-[14px] tracking-[0.18em] uppercase shadow-[0_14px_30px_-10px_rgba(0,0,0,0.35),inset_0_1px_0.5px_rgba(255,255,255,0.22)] disabled:opacity-60 cursor-pointer"
               >
-                <span className="pointer-events-none absolute inset-x-2 top-[1px] h-1/2 rounded-full bg-gradient-to-b from-white/20 to-transparent" />
                 <span className="relative z-10">
                   {loading ? 'Saving...' : 'Complete Setup'}
                 </span>
@@ -402,7 +395,7 @@ export default function Login() {
           ) : (
             <form className="space-y-6" onSubmit={handleLogin}>
               {/* Minimalist Apple Hairline Email Field */}
-              <div className="border-b border-white/35 focus-within:border-white transition-colors pb-2.5">
+              <div className="border-b border-white/60 focus-within:border-white transition-colors pb-2.5">
                 <input
                   type="email"
                   required
@@ -410,12 +403,12 @@ export default function Login() {
                   placeholder="Email Address"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-transparent text-[15px] font-normal text-white placeholder:text-white/70 focus:outline-none"
+                  className="w-full bg-transparent text-[15px] font-normal text-white placeholder:text-white/85 focus:outline-none"
                 />
               </div>
 
               {/* Minimalist Apple Hairline Password + Inline Forgot? */}
-              <div className="flex items-center gap-2 border-b border-white/35 focus-within:border-white transition-colors pb-2.5">
+              <div className="flex items-center gap-2 border-b border-white/60 focus-within:border-white transition-colors pb-2.5">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
@@ -423,13 +416,13 @@ export default function Login() {
                   placeholder="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="flex-1 min-w-0 bg-transparent text-[15px] font-normal text-white placeholder:text-white/70 focus:outline-none"
+                  className="flex-1 min-w-0 bg-transparent text-[15px] font-normal text-white placeholder:text-white/85 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="p-1 text-white/60 hover:text-white transition-colors cursor-pointer shrink-0"
+                  className="p-1 text-white/75 hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   {showPassword ? (
                     <EyeOff className="w-4 h-4 stroke-[1.6]" />
@@ -441,7 +434,7 @@ export default function Login() {
                   type="button"
                   onClick={handleResetPassword}
                   disabled={loading}
-                  className="text-[13px] font-medium text-white/75 hover:text-white transition-colors cursor-pointer shrink-0 pl-1"
+                  className="text-[13px] font-medium text-white/90 hover:text-white transition-colors cursor-pointer shrink-0 pl-1"
                 >
                   Forgot?
                 </button>
@@ -454,13 +447,13 @@ export default function Login() {
                   role="checkbox"
                   aria-checked={rememberMe}
                   onClick={() => setRememberMe((prev) => !prev)}
-                  className="inline-flex items-center gap-2.5 text-[12.5px] font-medium text-white/90 cursor-pointer select-none"
+                  className="inline-flex items-center gap-2.5 text-[12.5px] font-medium text-white/95 cursor-pointer select-none"
                 >
                   <span
-                    className={`w-[17px] h-[17px] rounded-[5px] flex items-center justify-center transition-all ${
+                    className={`w-[16px] h-[16px] rounded-[4px] flex items-center justify-center transition-all ${
                       rememberMe
-                        ? 'bg-white text-[#1C1A1D] shadow-sm'
-                        : 'bg-white/15 border border-white/45 text-transparent'
+                        ? 'bg-white text-[#7A716C] shadow-sm'
+                        : 'bg-white/20 border border-white/65 text-transparent'
                     }`}
                   >
                     {rememberMe && <Check className="w-3 h-3 stroke-[3]" />}
@@ -469,15 +462,15 @@ export default function Login() {
                 </button>
               </div>
 
-              {/* Stacked Minimalist Apple Liquid Glass Pills */}
-              <div className="space-y-3.5 pt-2">
+              {/* Stacked Minimalist Apple Pill Buttons */}
+              <div className="space-y-3.5 pt-2.5">
                 <motion.button
                   type="submit"
                   disabled={loading}
                   whileTap={loading ? undefined : { scale: 0.985 }}
-                  className="relative overflow-hidden w-full h-[52px] rounded-full bg-gradient-to-b from-[#231F22]/95 via-[#171417] to-[#0D0B0D] border border-white/20 text-white font-perandory text-[13px] tracking-[0.2em] uppercase shadow-[0_14px_32px_-8px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.28)] backdrop-blur-2xl disabled:opacity-60 cursor-pointer"
+                  className="relative overflow-hidden w-full h-[52px] rounded-full bg-[#1F1E24] hover:bg-[#17161B] border border-white/15 text-white font-perandory text-[14px] tracking-[0.18em] uppercase shadow-[0_14px_30px_-10px_rgba(0,0,0,0.34),inset_0_1px_0.5px_rgba(255,255,255,0.2)] disabled:opacity-60 cursor-pointer transition-colors"
                 >
-                  <span className="pointer-events-none absolute inset-x-2 top-[1px] h-1/2 rounded-full bg-gradient-to-b from-white/22 to-transparent" />
+                  <span className="pointer-events-none absolute inset-x-3 top-[1px] h-[45%] rounded-full bg-gradient-to-b from-white/12 to-transparent" />
                   <span className="relative z-10">
                     {loading ? 'Signing in...' : 'Log In'}
                   </span>
@@ -488,13 +481,10 @@ export default function Login() {
                   onClick={handleGoogleLogin}
                   disabled={loading}
                   whileTap={loading ? undefined : { scale: 0.985 }}
-                  className="relative overflow-hidden w-full h-[52px] rounded-full bg-white/92 hover:bg-white border border-white text-[#141112] text-[14px] font-medium shadow-[0_12px_28px_-8px_rgba(0,0,0,0.24),inset_0_1.5px_1px_rgba(255,255,255,1)] backdrop-blur-2xl flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer transition-colors"
+                  className="relative overflow-hidden w-full h-[52px] rounded-full bg-white hover:bg-white/95 border border-white text-[#141416] text-[14px] font-semibold shadow-[0_12px_28px_-8px_rgba(0,0,0,0.16)] flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer transition-colors"
                 >
-                  <span className="pointer-events-none absolute inset-x-2 top-[1px] h-1/2 rounded-full bg-gradient-to-b from-white/75 to-transparent" />
                   <GoogleGlyph className="relative z-10 w-[18px] h-[18px]" />
-                  <span className="relative z-10 font-medium">
-                    Log in with Google
-                  </span>
+                  <span className="relative z-10">Log in with Google</span>
                 </motion.button>
               </div>
             </form>
@@ -503,7 +493,7 @@ export default function Login() {
 
         {/* Bottom Sign Up Link */}
         {!showGoogleExtraForm && (
-          <p className="relative z-10 w-full max-w-[380px] mx-auto pt-8 text-center text-[12.5px] text-white/75">
+          <p className="relative z-10 w-full max-w-[360px] mx-auto pt-8 text-center text-[12.5px] text-white/85">
             Don&apos;t have an account?{' '}
             <Link
               prefetch={false}
