@@ -291,19 +291,20 @@ export default function Login() {
           MOBILE DESIGN (< lg): Apple Frosted Minimalist UI (No Image BG)
          ════════════════════════════════════════════════════════════════ */}
       <div
-        className="lg:hidden relative flex-1 flex flex-col justify-between min-h-[calc(100svh-84px)] overflow-hidden bg-[#B5ABA4] px-7 pt-14 pb-10"
+        className="lg:hidden relative flex-1 flex flex-col justify-between min-h-[calc(100svh-84px)] overflow-hidden bg-[#B79D9C] px-7 pt-14 pb-10"
         style={{ fontFamily: 'var(--font-dm-sans), "DM Sans", sans-serif' }}
       >
-        {/* Soft Apple translucent frosted warm-taupe & stone mesh backdrop */}
+        {/* Soft Apple translucent frosted dusty-crimson & warm stone mesh backdrop */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
           style={{
             backgroundImage: [
-              'radial-gradient(115% 75% at 16% 24%, rgba(212, 179, 158, 0.92) 0%, rgba(196, 173, 160, 0.45) 48%, transparent 78%)',
-              'radial-gradient(95% 85% at 94% 14%, rgba(212, 212, 210, 0.78) 0%, rgba(184, 182, 181, 0.35) 55%, transparent 82%)',
-              'radial-gradient(120% 82% at 62% 92%, rgba(130, 128, 130, 0.9) 0%, rgba(154, 149, 148, 0.45) 55%, transparent 86%)',
-              'radial-gradient(70% 55% at 14% 48%, rgba(138, 0, 26, 0.08) 0%, transparent 72%)',
+              'radial-gradient(115% 78% at 16% 22%, rgba(206, 140, 145, 0.92) 0%, rgba(188, 138, 142, 0.48) 48%, transparent 78%)',
+              'radial-gradient(95% 85% at 94% 14%, rgba(216, 202, 202, 0.78) 0%, rgba(186, 168, 169, 0.35) 55%, transparent 82%)',
+              'radial-gradient(120% 82% at 62% 92%, rgba(128, 108, 112, 0.9) 0%, rgba(154, 136, 138, 0.45) 55%, transparent 86%)',
+              'radial-gradient(78% 60% at 16% 45%, rgba(138, 0, 26, 0.24) 0%, transparent 72%)',
+              'radial-gradient(75% 55% at 85% 68%, rgba(138, 0, 26, 0.14) 0%, transparent 72%)',
             ].join(', '),
           }}
         />
@@ -452,7 +453,7 @@ export default function Login() {
                   <span
                     className={`w-[16px] h-[16px] rounded-[4px] flex items-center justify-center transition-all ${
                       rememberMe
-                        ? 'bg-white text-[#7A716C] shadow-sm'
+                        ? 'bg-white text-[#7B5B5E] shadow-sm'
                         : 'bg-white/20 border border-white/65 text-transparent'
                     }`}
                   >
