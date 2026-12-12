@@ -530,15 +530,18 @@ export default function Login() {
             <div className="relative z-10 w-full max-w-[370px] mx-auto">
               <div className="flex items-center gap-2.5 mb-3">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#8A001A] shadow-[0_0_8px_rgba(138,0,26,0.65)]" />
-                <span className="text-[10px] font-semibold uppercase tracking-[0.28em] text-[#8A001A]">
+                <span className="font-perandory text-[11px] uppercase tracking-[0.28em] text-[#8A001A]">
                   House of Avira
                 </span>
               </div>
 
               {showGoogleExtraForm ? (
                 <div className="mb-6">
-                  <h1 className="font-serif text-[38px] font-normal tracking-[-0.02em] text-[#111111] leading-[1.08]">
-                    Complete <span className="italic text-[#8A001A]">Profile</span>
+                  <h1 className="font-perandory text-[38px] font-normal uppercase tracking-[0.02em] text-[#111111] leading-[1.08]">
+                    Complete{' '}
+                    <span className="font-aston-script lowercase text-[48px] leading-[0.84] font-normal tracking-normal text-[#8A001A]">
+                      profile
+                    </span>
                   </h1>
                   <p className="mt-1.5 text-[13.5px] text-[#787172]">
                     Add your phone number to finish setting up your account.
@@ -546,8 +549,11 @@ export default function Login() {
                 </div>
               ) : (
                 <div className="mb-6">
-                  <h1 className="font-serif text-[40px] font-normal tracking-[-0.02em] text-[#111111] leading-[1.08]">
-                    Welcome <span className="italic text-[#8A001A]">Back</span>
+                  <h1 className="font-perandory text-[40px] font-normal uppercase tracking-[0.02em] text-[#111111] leading-[1.06]">
+                    Welcome{' '}
+                    <span className="font-aston-script lowercase text-[52px] leading-[0.8] font-normal tracking-normal text-[#8A001A]">
+                      back
+                    </span>
                   </h1>
                   <p className="mt-1.5 text-[13.5px] text-[#787172]">
                     Sign in to access your saved wardrobe &amp; orders.
@@ -611,7 +617,7 @@ export default function Login() {
                       disabled={loading}
                     >
                       <span className="flex items-center justify-between w-full">
-                        <span className="text-[14px] font-semibold tracking-wide">
+                        <span className="font-perandory text-[14px] uppercase tracking-[0.16em]">
                           {loading ? 'Saving...' : 'Complete Setup'}
                         </span>
                         <span className="w-8 h-8 rounded-full bg-white/18 border border-white/25 flex items-center justify-center group-hover:translate-x-0.5 transition-transform">
@@ -708,7 +714,7 @@ export default function Login() {
                       disabled={loading}
                     >
                       <span className="flex items-center justify-between w-full">
-                        <span className="pl-2 text-[14px] font-semibold tracking-wide">
+                        <span className="pl-2 font-perandory text-[14px] uppercase tracking-[0.18em]">
                           {loading ? 'Signing in...' : 'Sign In'}
                         </span>
                         <span className="w-8 h-8 rounded-full bg-white/18 border border-white/30 shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.45)] flex items-center justify-center group-hover:translate-x-0.5 group-hover:bg-white/25 transition-all">
