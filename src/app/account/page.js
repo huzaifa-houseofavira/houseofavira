@@ -329,27 +329,40 @@ export default function AccountPage() {
                             </button>
                           )}
                         </div>
-                        {(order.order_status === 'SHIPPING_INVOICED' || order.order_status === 'SHIPPING_PAID') && order.shipping_amount_due && (
+                        {(order.order_status === 'SHIPPING_INVOICED' ||
+                          order.order_status === 'SHIPPING_PAID' ||
+                          Boolean(order.shipping_invoice_id)) &&
+                          (order.shipping_amount_due || order.shipping_paid_amount) && (
                           <div className="text-right border-l border-black/10 pl-6">
                             <p className="text-[10px] font-bold uppercase tracking-widest text-[#000000]/40 mb-1">Shipping</p>
                             <p className="font-dm-sans font-bold text-lg text-black mb-1">
                               {formatCurrency(order.shipping_paid_amount || order.shipping_amount_due, 'INR')}
                             </p>
-                            {order.order_status === 'SHIPPING_INVOICED' && order.shipping_payment_link && (
-                              <a 
-                                href={order.shipping_payment_link}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-block text-[9px] font-bold uppercase tracking-widest bg-black text-white px-3 py-1 hover:bg-black/80 transition-colors"
-                              >
-                                Pay Now
-                              </a>
-                            )}
-                            {order.order_status === 'SHIPPING_PAID' && (
-                              <span className="inline-block text-[9px] font-bold uppercase tracking-widest text-green-600 bg-green-50 px-2 py-0.5 border border-green-200">
-                                Paid
-                              </span>
-                            )}
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {order.order_status === 'SHIPPING_INVOICED' && order.shipping_payment_link && (
+                                <a 
+                                  href={order.shipping_payment_link}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-block text-[9px] font-bold uppercase tracking-widest bg-black text-white px-3 py-1 hover:bg-black/80 transition-colors"
+                                >
+                                  Pay Now
+                                </a>
+                              )}
+                              {(order.order_status === 'SHIPPING_PAID' || order.shipping_payment_status === 'PAID') && (
+                                <span className="inline-block text-[9px] font-bold uppercase tracking-widest text-green-600 bg-green-50 px-2 py-0.5 border border-green-200">
+                                  Paid
+                                </span>
+                              )}
+                              {order.shipping_invoice_id && (
+                                <Link
+                                  href={`/invoice/${order.shipping_invoice_id}`}
+                                  className="inline-block text-[9px] font-bold uppercase tracking-widest border border-black/20 text-black px-2.5 py-0.5 hover:bg-black hover:text-white transition-colors"
+                                >
+                                  View Bill
+                                </Link>
+                              )}
+                            </div>
                           </div>
                         )}
                       </div>

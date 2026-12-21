@@ -65,7 +65,12 @@ export async function POST(request) {
         manual: false,
         sendEmail: true,
       });
-      return NextResponse.json({ success: true, alreadyPaid: true, status: res.status });
+      return NextResponse.json({
+        success: true,
+        alreadyPaid: true,
+        status: res.status,
+        invoice_id: invoiceDoc.id,
+      });
     }
 
     if (!linkId) {
@@ -100,7 +105,7 @@ export async function POST(request) {
       sendEmail: true,
     });
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, invoice_id: invoiceDoc.id });
   } catch (error) {
     console.error('Error verifying shipping payment:', error);
     return NextResponse.json({ error: 'Payment verification failed' }, { status: 500 });

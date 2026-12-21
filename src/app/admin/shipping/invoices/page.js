@@ -11,10 +11,13 @@ import {
   PackageX,
   MessageCircle,
   RefreshCw,
+  FileText,
+  ShieldCheck,
 } from 'lucide-react';
 import Link from 'next/link';
 import StatusBadge from '@/components/admin/shipping/StatusBadge';
 import ConfirmModal from '@/components/admin/shipping/ConfirmModal';
+import VerifyRazorpayModal from '@/components/admin/shipping/VerifyRazorpayModal';
 import { formatCurrency, isInvoicePaid, isOrderIdMatch } from '@/lib/shipping-constants';
 
 async function loadInvoicesFromApi({ batchId, sync = false }) {
@@ -42,6 +45,7 @@ function InvoicesContent() {
 
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, type: null, data: null });
+  const [verifyModalInvoice, setVerifyModalInvoice] = useState(null);
 
   const fetchInvoices = useCallback(
     async ({ sync = false } = {}) => {
@@ -141,8 +145,8 @@ function InvoicesContent() {
       const res = await fetch(`/api/shipping/invoices/${invoiceId}/send`, {
         method: 'POST',
       });
-      if (!res.ok) throw new Error('Failed to send email');
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send email');
       alert(data.message || 'Email sent successfully');
       await fetchInvoices({ sync: false });
     } catch (err) {
@@ -374,32 +378,64 @@ function InvoicesContent() {
                         )}
                       </td>
                       <td className="px-5 py-4 whitespace-nowrap text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {!paid && inv.invoice_status !== 'CANCELLED' && (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Link
+                            href={`/invoice/${inv.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-neutral-200 hover:text-black transition-colors"
+                            title="View / Download Official Bill"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                          </Link>
+
+                          {inv.invoice_status !== 'CANCELLED' && (
                             <>
                               <button
                                 onClick={() =>
                                   setConfirmModal({ type: 'SEND_EMAIL', isOpen: true, data: inv })
                                 }
-                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-blue-50 hover:text-blue-600 transition-colors"
-                                title={inv.invoice_status === 'DRAFT' ? 'Send Invoice Email' : 'Resend Email'}
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-blue-50 hover:text-blue-600 transition-colors cursor-pointer"
+                                title={
+                                  paid
+                                    ? 'Email Official Paid Bill Receipt'
+                                    : inv.invoice_status === 'DRAFT'
+                                      ? 'Send Official Bill Email'
+                                      : 'Resend Official Bill Email'
+                                }
                               >
                                 <Send className="w-3.5 h-3.5" />
                               </button>
                               <a
-                                href={`https://wa.me/${formatWhatsAppNumber(inv.customer_phone)}?text=${encodeURIComponent(`Hello ${inv.customer_name},\n\nHere is your shipping invoice ${inv.invoice_number} linked to order #${inv.order_id} at House of Avira.\n\nAmount Due: ${formatCurrency(inv.amount_due, 'INR')}\n\n${inv.payment_link_url ? `Please pay here: ${inv.payment_link_url}` : 'Please complete the payment to proceed with shipping.'}\n\nLet us know if you need any help!`)}`}
+                                href={`https://wa.me/${formatWhatsAppNumber(inv.customer_phone)}?text=${encodeURIComponent(
+                                  paid
+                                    ? `Hello ${inv.customer_name || ''},\n\nThank you for your payment! Here is your official House of Avira Paid Bill (${inv.invoice_number}) for Order #${inv.order_id}:\nhttps://houseofavira.shop/invoice/${inv.id}\n\nYour order is moving forward for dispatch.`
+                                    : `Hello ${inv.customer_name || ''},\n\nHere is your House of Avira shipping & import invoice ${inv.invoice_number} for Order #${inv.order_id}.\n\nAmount Due: ${formatCurrency(inv.amount_due, 'INR')}\n${inv.payment_link_url ? `Pay Here: ${inv.payment_link_url}\n` : ''}View / Download Official Bill: https://houseofavira.shop/invoice/${inv.id}\n\nLet us know if you need any help!`
+                                )}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-green-50 hover:text-green-600 transition-colors"
-                                title="Send via WhatsApp"
+                                title={paid ? 'Share Paid Bill via WhatsApp' : 'Send Bill & Link via WhatsApp'}
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                               </a>
+                            </>
+                          )}
+
+                          {!paid && inv.invoice_status !== 'CANCELLED' && (
+                            <>
+                              <button
+                                onClick={() => setVerifyModalInvoice(inv)}
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-indigo-50 hover:text-indigo-600 transition-colors cursor-pointer"
+                                title="Verify with Razorpay"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 onClick={() =>
                                   setConfirmModal({ type: 'MARK_PAID', isOpen: true, data: inv })
                                 }
-                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-green-50 hover:text-green-600 transition-colors"
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-green-50 hover:text-green-600 transition-colors cursor-pointer"
                                 title="Mark as Paid"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -408,15 +444,16 @@ function InvoicesContent() {
                                 onClick={() =>
                                   setConfirmModal({ type: 'CANCEL', isOpen: true, data: inv })
                                 }
-                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-red-50 hover:text-red-600 transition-colors"
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                                 title="Delete Invoice"
                               >
                                 <XCircle className="w-3.5 h-3.5" />
                               </button>
                             </>
                           )}
+
                           {paid && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-green-600 bg-green-50 px-2 py-1 rounded">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-green-600 bg-green-50 px-2 py-1 rounded ml-1">
                               <CheckCircle2 className="w-3 h-3" />{' '}
                               {inv.payment_status === 'MANUAL_CONFIRMED' ? 'Paid (Manual)' : 'Paid'}
                             </span>
@@ -437,10 +474,25 @@ function InvoicesContent() {
         isOpen={confirmModal.isOpen && confirmModal.type === 'SEND_EMAIL'}
         onClose={() => setConfirmModal({ isOpen: false })}
         onConfirm={() => handleSendEmail(confirmModal.data?.id)}
-        title="Send Invoice Email"
-        message={`This will email the shipping invoice of ${formatCurrency(confirmModal.data?.amount_due)} to ${confirmModal.data?.customer_email}.`}
-        confirmText="Send Email"
+        title={
+          isInvoicePaid(confirmModal.data)
+            ? 'Send Official Paid Bill Receipt'
+            : 'Send Official Bill & Invoice Email'
+        }
+        message={
+          isInvoicePaid(confirmModal.data)
+            ? `This will email the official itemized House of Avira Paid Bill & Receipt for ${confirmModal.data?.invoice_number} to ${confirmModal.data?.customer_email}.`
+            : `This will email the official itemized House of Avira Bill (including full cost breakdown and Pay Now link for ${formatCurrency(confirmModal.data?.amount_due)}) to ${confirmModal.data?.customer_email}.`
+        }
+        confirmText="Send Official Bill"
         loading={actionLoading}
+      />
+
+      <VerifyRazorpayModal
+        isOpen={Boolean(verifyModalInvoice)}
+        invoice={verifyModalInvoice}
+        onClose={() => setVerifyModalInvoice(null)}
+        onVerified={() => fetchInvoices({ sync: false })}
       />
 
       <ConfirmModal

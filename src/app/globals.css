@@ -330,3 +330,15 @@ html {
 .animation-delay {
   animation-delay: -1.25s;
 }
+
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+  body {
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

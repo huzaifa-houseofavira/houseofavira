@@ -22,6 +22,127 @@ export function getRazorpayClient() {
   });
 }
 
+export function normalizePaymentLinkUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  return url
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+}
+
+export function extractPaymentLinkCode(url) {
+  const norm = normalizePaymentLinkUrl(url);
+  if (!norm) return '';
+  const parts = norm.split('/').filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : '';
+}
+
+export function extractPaymentLinkPaymentInfo(paymentLink, fallbackAmount = 0) {
+  if (!paymentLink) {
+    return { paid: false, amountPaid: 0, razorpayPaymentId: null };
+  }
+  const paid = paymentLink.status === 'paid';
+  const amountPaid =
+    Number(paymentLink.amount_paid) > 0
+      ? Number(paymentLink.amount_paid) / 100
+      : Number(paymentLink.amount) > 0
+        ? Number(paymentLink.amount) / 100
+        : Number(fallbackAmount) || 0;
+  const payments = Array.isArray(paymentLink.payments) ? paymentLink.payments : [];
+  const capturedPayment =
+    payments.find((p) => p?.status === 'captured') || payments[0] || null;
+  return {
+    paid,
+    amountPaid,
+    razorpayPaymentId: capturedPayment?.payment_id || null,
+  };
+}
+
+/**
+ * Fetches recent Razorpay payment links across pages (up to maxPages * 100 links).
+ */
+export async function fetchAllRecentPaymentLinks(razorpay, { maxPages = 3 } = {}) {
+  if (!razorpay) return [];
+  const allLinks = [];
+  const seenIds = new Set();
+
+  for (let page = 0; page < maxPages; page++) {
+    const count = 100;
+    const skip = page * count;
+    let res = null;
+    try {
+      res = await razorpay.paymentLink.all({ count, skip });
+    } catch (err) {
+      if (page === 0) {
+        // Fallback if Razorpay rejects count=100 on an older API tier
+        res = await razorpay.paymentLink.all({ count: 50, skip: 0 }).catch(() => null);
+      } else {
+        console.warn(`fetchAllRecentPaymentLinks page ${page} failed:`, err.message);
+      }
+    }
+
+    const batch = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.payment_links)
+        ? res.payment_links
+        : Array.isArray(res?.items)
+          ? res.items
+          : [];
+
+    if (batch.length === 0) break;
+
+    for (const link of batch) {
+      if (link?.id && !seenIds.has(link.id)) {
+        seenIds.add(link.id);
+        allLinks.push(link);
+      }
+    }
+
+    if (batch.length < count) break;
+  }
+
+  return allLinks;
+}
+
+/**
+ * Indexes Razorpay payment links by ID, reference_id, short_url, short code, and notes.order_id.
+ * Paid links take precedence over unpaid duplicates for non-ID keys.
+ */
+export function indexPaymentLinks(links = []) {
+  const byId = new Map();
+  const byRef = new Map();
+  const byShortUrl = new Map();
+  const byShortCode = new Map();
+  const byOrderId = new Map();
+
+  const putPreferPaid = (map, key, link) => {
+    if (!key) return;
+    const existing = map.get(key);
+    if (!existing || (existing.status !== 'paid' && link.status === 'paid')) {
+      map.set(key, link);
+    }
+  };
+
+  for (const link of links) {
+    if (!link?.id) continue;
+    byId.set(link.id, link);
+
+    if (link.reference_id) {
+      putPreferPaid(byRef, String(link.reference_id).trim(), link);
+    }
+    if (link.short_url) {
+      putPreferPaid(byShortUrl, normalizePaymentLinkUrl(link.short_url), link);
+      putPreferPaid(byShortCode, extractPaymentLinkCode(link.short_url), link);
+    }
+    if (link.notes?.order_id) {
+      putPreferPaid(byOrderId, String(link.notes.order_id).trim(), link);
+    }
+  }
+
+  return { byId, byRef, byShortUrl, byShortCode, byOrderId };
+}
+
 const POST_SHIPPING_PAID_STATUSES = new Set([
   ORDER_STATUS.PROCESSING,
   ORDER_STATUS.SHIPPED,
@@ -37,6 +158,8 @@ export async function confirmShippingInvoicePayment({
   adminDb,
   invoiceId = null,
   paymentLinkId = null,
+  paymentLinkUrl = null,
+  allowRelink = false,
   amountPaid = null,
   razorpayPaymentId = null,
   manual = false,
@@ -75,6 +198,7 @@ export async function confirmShippingInvoicePayment({
     const invoiceData = invoiceSnap.data();
 
     if (
+      !allowRelink &&
       paymentLinkId &&
       invoiceData.payment_link_id &&
       invoiceData.payment_link_id !== paymentLinkId
@@ -121,8 +245,14 @@ export async function confirmShippingInvoicePayment({
     if (!(Number(invoiceData.amount_paid) > 0) && resolvedAmount > 0) {
       invoiceUpdates.amount_paid = resolvedAmount;
     }
-    if (razorpayPaymentId && !invoiceData.razorpay_payment_id) {
+    if (razorpayPaymentId && (!invoiceData.razorpay_payment_id || allowRelink)) {
       invoiceUpdates.razorpay_payment_id = razorpayPaymentId;
+    }
+    if (paymentLinkId && (!invoiceData.payment_link_id || allowRelink)) {
+      invoiceUpdates.payment_link_id = paymentLinkId;
+    }
+    if (paymentLinkUrl && (!invoiceData.payment_link_url || allowRelink)) {
+      invoiceUpdates.payment_link_url = paymentLinkUrl;
     }
 
     const lockAgeMs = invoiceData.payment_received_email_lock_at
@@ -156,6 +286,9 @@ export async function confirmShippingInvoicePayment({
       if (orderData.shipping_payment_status !== SHIPPING_PAYMENT_STATUS.PAID) {
         orderUpdates.shipping_payment_status = SHIPPING_PAYMENT_STATUS.PAID;
       }
+      if (!orderData.shipping_invoice_id) {
+        orderUpdates.shipping_invoice_id = invoiceSnap.id;
+      }
       if (!(Number(orderData.shipping_paid_amount) > 0) && resolvedAmount > 0) {
         orderUpdates.shipping_paid_amount = resolvedAmount;
       }
@@ -166,6 +299,7 @@ export async function confirmShippingInvoicePayment({
       if (Object.keys(orderUpdates).length > 0) {
         orderUpdates.updated_at = now;
         t.update(orderSnap.ref, orderUpdates);
+        orderData = { ...orderData, ...orderUpdates };
       }
     }
 
@@ -200,6 +334,10 @@ export async function confirmShippingInvoicePayment({
           orderId,
           amount: txResult.resolvedAmount,
           currencySymbol: currency.symbol,
+          razorpayPaymentId:
+            txResult.invoiceData?.razorpay_payment_id || razorpayPaymentId || null,
+          invoice: { id: txResult.invoiceId, ...txResult.invoiceData },
+          order: txResult.orderData ? { id: orderId, ...txResult.orderData } : null,
         });
         await invoicesRef
           .doc(txResult.invoiceId)
@@ -230,40 +368,49 @@ export async function confirmShippingInvoicePayment({
 /**
  * Reconciles unpaid shipping invoices against live Razorpay payment links (and linked order states).
  * Ensures any payment completed on Razorpay without reaching `/shipping-success` or webhook
- * still appears under Paid Invoices.
+ * still appears under Paid Invoices, including previously sent links matched by link ID,
+ * invoice number (reference_id), short URL, or order ID.
  */
-export async function syncPendingShippingInvoices({ adminDb, razorpay, invoices = [], limit = 40 }) {
+export async function syncPendingShippingInvoices({
+  adminDb,
+  razorpay,
+  invoices = [],
+  limit = 0,
+}) {
   if (!adminDb || !Array.isArray(invoices) || invoices.length === 0) {
     return { syncedCount: 0, invoices };
   }
 
-  const candidates = invoices
-    .filter(
-      (inv) =>
-        !isInvoicePaid(inv) &&
-        inv.invoice_status !== INVOICE_STATUS.CANCELLED &&
-        (inv.payment_link_id || inv.order_id)
-    )
-    .slice(0, limit);
+  const allCandidates = invoices.filter(
+    (inv) =>
+      !isInvoicePaid(inv) &&
+      inv.invoice_status !== INVOICE_STATUS.CANCELLED &&
+      (inv.payment_link_id || inv.invoice_number || inv.payment_link_url || inv.order_id)
+  );
+  const candidates = limit > 0 ? allCandidates.slice(0, limit) : allCandidates;
 
   if (candidates.length === 0) {
     return { syncedCount: 0, invoices };
   }
 
-  // Batch-read linked orders to catch any order already marked SHIPPING_PAID
-  const orderRefs = candidates
-    .map((inv) => inv.order_id)
-    .filter(Boolean)
-    .map((orderId) => adminDb.collection('orders').doc(orderId));
-
+  // Batch-read linked orders (Firestore getAll supports up to 100-500 refs safely; chunk at 100)
+  const orderIds = [...new Set(candidates.map((inv) => inv.order_id).filter(Boolean))];
   const ordersById = new Map();
-  if (orderRefs.length > 0) {
+  for (let i = 0; i < orderIds.length; i += 100) {
+    const orderRefs = orderIds.slice(i, i + 100).map((id) => adminDb.collection('orders').doc(id));
     const orderDocs = await adminDb.getAll(...orderRefs).catch(() => []);
     for (const snap of orderDocs) {
       if (snap.exists) {
         ordersById.set(snap.id, snap.data());
       }
     }
+  }
+
+  // Prefetch recent Razorpay payment links once so previously sent links match fast
+  let linkIndex = null;
+  if (razorpay) {
+    const recentLinks = await fetchAllRecentPaymentLinks(razorpay, { maxPages: 3 }).catch(() => []);
+    linkIndex = indexPaymentLinks(recentLinks);
   }
 
   let syncedCount = 0;
@@ -279,17 +426,51 @@ export async function syncPendingShippingInvoices({ adminDb, razorpay, invoices 
           let paidViaRazorpay = false;
           let paidAmount = null;
           let razorpayPaymentId = null;
+          let matchedLinkId = inv.payment_link_id || null;
+          let matchedLinkUrl = inv.payment_link_url || null;
+          let allowRelink = false;
 
-          if (razorpay && inv.payment_link_id) {
-            const paymentLink = await razorpay.paymentLink.fetch(inv.payment_link_id);
-            if (paymentLink?.status === 'paid') {
-              paidViaRazorpay = true;
-              paidAmount =
-                Number(paymentLink.amount_paid) > 0
-                  ? Number(paymentLink.amount_paid) / 100
-                  : Number(inv.amount_due) || 0;
-              const payments = Array.isArray(paymentLink.payments) ? paymentLink.payments : [];
-              razorpayPaymentId = payments[0]?.payment_id || null;
+          if (razorpay) {
+            let paymentLink = null;
+            if (inv.payment_link_id && linkIndex?.byId.has(inv.payment_link_id)) {
+              paymentLink = linkIndex.byId.get(inv.payment_link_id);
+            }
+
+            // If missing or unpaid in recent cache, try matching by invoice number or short URL
+            if (!paymentLink || paymentLink.status !== 'paid') {
+              const byRef = inv.invoice_number
+                ? linkIndex?.byRef.get(String(inv.invoice_number).trim())
+                : null;
+              const byUrl = inv.payment_link_url
+                ? linkIndex?.byShortUrl.get(normalizePaymentLinkUrl(inv.payment_link_url))
+                : null;
+              const byOrder = !inv.payment_link_id && inv.order_id
+                ? linkIndex?.byOrderId.get(String(inv.order_id).trim())
+                : null;
+
+              const altLink = [byRef, byUrl, byOrder].find((l) => l && l.status === 'paid');
+              if (altLink) {
+                paymentLink = altLink;
+                if (!inv.payment_link_id || inv.payment_link_id !== altLink.id) {
+                  allowRelink = true;
+                }
+              }
+            }
+
+            // Fall back to direct Razorpay fetch for older payment_link_id not in top 300
+            if (!paymentLink && inv.payment_link_id) {
+              paymentLink = await razorpay.paymentLink.fetch(inv.payment_link_id);
+            }
+
+            if (paymentLink) {
+              const info = extractPaymentLinkPaymentInfo(paymentLink, inv.amount_due);
+              if (info.paid) {
+                paidViaRazorpay = true;
+                paidAmount = info.amountPaid;
+                razorpayPaymentId = info.razorpayPaymentId;
+                matchedLinkId = paymentLink.id;
+                matchedLinkUrl = paymentLink.short_url || matchedLinkUrl;
+              }
             }
           }
 
@@ -301,7 +482,9 @@ export async function syncPendingShippingInvoices({ adminDb, razorpay, invoices 
             const confirmRes = await confirmShippingInvoicePayment({
               adminDb,
               invoiceId: inv.id,
-              paymentLinkId: inv.payment_link_id || null,
+              paymentLinkId: matchedLinkId,
+              paymentLinkUrl: matchedLinkUrl,
+              allowRelink,
               amountPaid: paidAmount ?? linkedOrder?.shipping_paid_amount ?? inv.amount_due,
               razorpayPaymentId,
               manual: !paidViaRazorpay && paidOnOrder,

@@ -3,6 +3,10 @@
 
 import nodemailer from 'nodemailer';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
+import {
+  buildBillViewModel,
+  renderShippingBillEmailHtml,
+} from '@/lib/shipping-bill';
 
 function createTransporter() {
   const user = (process.env.EMAIL_USER || 'houseofaviraorders@gmail.com')
@@ -75,96 +79,57 @@ function wrapHtml(content) {
 }
 
 // ── Shipping Invoice Email ──
-export function generateShippingInvoiceHtml({ customerName, orderId, shippingAmount, dueDate, batchRef, currencySymbol = '₹', paymentLinkUrl }) {
-  const dueDateStr = dueDate ? new Date(dueDate).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' }) : 'As soon as possible';
+export function generateShippingInvoiceHtml({
+  customerName,
+  orderId,
+  shippingAmount,
+  dueDate,
+  batchRef,
+  currencySymbol = '₹',
+  paymentLinkUrl,
+  invoice = null,
+  order = null,
+}) {
+  const bill = buildBillViewModel({
+    invoice,
+    order,
+    baseUrl: BRAND.website,
+    fallbackShippingAmount: shippingAmount,
+    fallbackOrderId: orderId,
+    fallbackCustomerName: customerName,
+    fallbackPaid: false,
+    fallbackPaymentLinkUrl: paymentLinkUrl,
+    fallbackDueDate: dueDate,
+    fallbackBatchRef: batchRef,
+    currencySymbol,
+  });
 
-  const content = `
-    <h2 style="font-size: 22px; font-weight: 500; color: #000000; margin: 0 0 8px 0;">
-      Hi ${customerName || 'there'},
-    </h2>
-    <p style="font-size: 14px; color: #666666; line-height: 1.7; margin: 0 0 28px 0;">
-      Your shipment batch has been processed! Below is your shipping &amp; import cost for your order.
-    </p>
-    
-    <div style="background-color: #fafafa; border-radius: 10px; padding: 24px; margin-bottom: 28px; border: 1px solid #f0f0f0;">
-      <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
-        <tr>
-          <td style="color: #888888; padding: 6px 0; font-weight: 500;">Order ID</td>
-          <td style="color: #000000; text-align: right; padding: 6px 0; font-weight: 600;">${orderId}</td>
-        </tr>
-        ${batchRef ? `
-        <tr>
-          <td style="color: #888888; padding: 6px 0; font-weight: 500;">Batch Reference</td>
-          <td style="color: #000000; text-align: right; padding: 6px 0; font-weight: 600;">${batchRef}</td>
-        </tr>` : ''}
-        <tr>
-          <td style="color: #888888; padding: 6px 0; font-weight: 500;">Due Date</td>
-          <td style="color: #000000; text-align: right; padding: 6px 0; font-weight: 600;">${dueDateStr}</td>
-        </tr>
-        <tr style="border-top: 2px solid #e8e8e8;">
-          <td style="color: #000000; padding: 14px 0 6px 0; font-weight: 700; font-size: 15px;">Shipping Amount Due</td>
-          <td style="color: #000000; text-align: right; padding: 14px 0 6px 0; font-weight: 800; font-size: 20px;">${currencySymbol}${shippingAmount}</td>
-        </tr>
-      </table>
-    </div>
-    
-    <div style="background-color: #f0f7ff; border-radius: 10px; padding: 18px 20px; margin-bottom: 28px; border: 1px solid #dbeafe;">
-      <p style="font-size: 13px; color: #1e40af; line-height: 1.6; margin: 0;">
-        <strong>Note:</strong> This is your second payment for this order. You have already paid the product price. 
-        This shipping charge covers the international sourcing and import costs for your items.
-      </p>
-    </div>
-    
-    <div style="text-align: center; margin-bottom: 12px;">
-      <a href="${paymentLinkUrl || BRAND.website}" 
-         style="display: inline-block; background-color: #000000; color: #ffffff; padding: 16px 36px; text-decoration: none; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; border-radius: 6px;">
-        Pay Now
-      </a>
-    </div>
-    
-    <p style="font-size: 13px; color: #888888; text-align: center; line-height: 1.6; margin: 0;">
-      Please complete this payment to proceed with shipping your order.
-    </p>
-  `;
-
-  return wrapHtml(content);
+  return renderShippingBillEmailHtml(bill, { mode: 'invoice' });
 }
 
 // ── Shipping Payment Received Email ──
-export function generatePaymentReceivedHtml({ customerName, orderId, amount, currencySymbol = '₹' }) {
-  const content = `
-    <h2 style="font-size: 22px; font-weight: 500; color: #000000; margin: 0 0 8px 0;">
-      Hi ${customerName || 'there'},
-    </h2>
-    <p style="font-size: 14px; color: #666666; line-height: 1.7; margin: 0 0 28px 0;">
-      We've received your shipping payment. Your order is now being prepared for dispatch!
-    </p>
-    
-    <div style="background-color: #f0fdf4; border-radius: 10px; padding: 24px; margin-bottom: 28px; border: 1px solid #bbf7d0;">
-      <div style="text-align: center;">
-        <div style="font-size: 36px; margin-bottom: 8px;">✓</div>
-        <p style="font-size: 13px; color: #166534; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; margin: 0 0 12px 0;">
-          Payment Confirmed
-        </p>
-        <table style="width: 100%; border-collapse: collapse; font-size: 14px; max-width: 280px; margin: 0 auto;">
-          <tr>
-            <td style="color: #15803d; padding: 4px 0; font-weight: 500;">Order ID</td>
-            <td style="color: #15803d; text-align: right; padding: 4px 0; font-weight: 700;">${orderId}</td>
-          </tr>
-          <tr>
-            <td style="color: #15803d; padding: 4px 0; font-weight: 500;">Amount Paid</td>
-            <td style="color: #15803d; text-align: right; padding: 4px 0; font-weight: 700;">${currencySymbol}${amount}</td>
-          </tr>
-        </table>
-      </div>
-    </div>
-    
-    <p style="font-size: 14px; color: #555555; line-height: 1.7; margin: 0;">
-      We'll notify you with tracking details once your order has shipped. Thank you for shopping with House of Avira!
-    </p>
-  `;
+export function generatePaymentReceivedHtml({
+  customerName,
+  orderId,
+  amount,
+  currencySymbol = '₹',
+  razorpayPaymentId = null,
+  invoice = null,
+  order = null,
+}) {
+  const bill = buildBillViewModel({
+    invoice,
+    order,
+    baseUrl: BRAND.website,
+    fallbackShippingAmount: amount,
+    fallbackOrderId: orderId,
+    fallbackCustomerName: customerName,
+    fallbackPaid: true,
+    fallbackRazorpayPaymentId: razorpayPaymentId,
+    currencySymbol,
+  });
 
-  return wrapHtml(content);
+  return renderShippingBillEmailHtml(bill, { mode: 'receipt' });
 }
 
 // ── Order Confirmation Email (Customer) ──
@@ -365,20 +330,46 @@ export function generateAdminNotificationHtml({ orderId, customerName, customerE
 }
 
 // ── Send Email Functions ──
-export async function sendShippingInvoiceEmail({ customerEmail, customerName, orderId, shippingAmount, dueDate, batchRef, currencySymbol, paymentLinkUrl }) {
+export async function sendShippingInvoiceEmail({
+  customerEmail,
+  customerName,
+  orderId,
+  shippingAmount,
+  dueDate,
+  batchRef,
+  currencySymbol,
+  paymentLinkUrl,
+  invoice = null,
+  order = null,
+}) {
   if (!customerEmail) {
     throw new Error(`sendShippingInvoiceEmail: No customer email provided for order ${orderId}`);
   }
 
   const transporter = createTransporter();
-  const html = generateShippingInvoiceHtml({ customerName, orderId, shippingAmount, dueDate, batchRef, currencySymbol, paymentLinkUrl });
+  const bill = buildBillViewModel({
+    invoice,
+    order,
+    baseUrl: BRAND.website,
+    fallbackShippingAmount: shippingAmount,
+    fallbackOrderId: orderId,
+    fallbackCustomerName: customerName,
+    fallbackCustomerEmail: customerEmail,
+    fallbackPaid: false,
+    fallbackPaymentLinkUrl: paymentLinkUrl,
+    fallbackDueDate: dueDate,
+    fallbackBatchRef: batchRef,
+    currencySymbol,
+  });
+  const html = renderShippingBillEmailHtml(bill, { mode: 'invoice' });
 
+  const billLinkLine = bill.billUrl ? `\nView / Print Official Bill: ${bill.billUrl}` : '';
   const mailOptions = {
     from: `"House of Avira" <${BRAND.email}>`,
     to: customerEmail,
-    subject: `Shipping Payment Due — Order ${orderId}`,
+    subject: `Shipping & Import Invoice (${bill.invoiceNumber}) — Order ${orderId}`,
     html,
-    text: `Hi ${customerName || 'there'},\n\nYour shipment batch has been processed. Your shipping amount due for Order ${orderId} is ${currencySymbol || '₹'}${shippingAmount}.\n\nThis is your second payment for this order — the shipping & import cost.\n\nDue date: ${dueDate ? new Date(dueDate).toLocaleDateString() : 'As soon as possible'}\n\nPlease visit ${paymentLinkUrl || BRAND.website} to complete your payment.\n\nThank you,\nThe House of Avira Team`,
+    text: `Hi ${customerName || 'there'},\n\nPlease find your official House of Avira Invoice (${bill.invoiceNumber}) for Order ${orderId}.\nShipping & Import Charges Due: ${currencySymbol || '₹'}${bill.shippingAmount}\nTotal Order Value: ${currencySymbol || '₹'}${bill.grandTotal} (${bill.grandTotalWords})\nDue date: ${bill.dueDate || 'As soon as possible'}\n\nPay Now: ${bill.paymentLinkUrl || BRAND.website}${billLinkLine}\n\nThank you,\nThe House of Avira Team`,
     replyTo: BRAND.email,
   };
 
@@ -387,20 +378,42 @@ export async function sendShippingInvoiceEmail({ customerEmail, customerName, or
   return { success: true, messageId: info.messageId };
 }
 
-export async function sendShippingPaymentReceivedEmail({ customerEmail, customerName, orderId, amount, currencySymbol }) {
+export async function sendShippingPaymentReceivedEmail({
+  customerEmail,
+  customerName,
+  orderId,
+  amount,
+  currencySymbol,
+  razorpayPaymentId = null,
+  invoice = null,
+  order = null,
+}) {
   if (!customerEmail) {
     throw new Error(`sendShippingPaymentReceivedEmail: No customer email provided for order ${orderId}`);
   }
 
   const transporter = createTransporter();
-  const html = generatePaymentReceivedHtml({ customerName, orderId, amount, currencySymbol });
+  const bill = buildBillViewModel({
+    invoice,
+    order,
+    baseUrl: BRAND.website,
+    fallbackShippingAmount: amount,
+    fallbackOrderId: orderId,
+    fallbackCustomerName: customerName,
+    fallbackCustomerEmail: customerEmail,
+    fallbackPaid: true,
+    fallbackRazorpayPaymentId: razorpayPaymentId,
+    currencySymbol,
+  });
+  const html = renderShippingBillEmailHtml(bill, { mode: 'receipt' });
 
+  const billLinkLine = bill.billUrl ? `\nView / Download Paid Bill: ${bill.billUrl}` : '';
   const mailOptions = {
     from: `"House of Avira" <${BRAND.email}>`,
     to: customerEmail,
-    subject: `Shipping Payment Received — Order ${orderId}`,
+    subject: `Official Paid Bill & Shipping Receipt (${bill.invoiceNumber}) — Order ${orderId}`,
     html,
-    text: `Hi ${customerName || 'there'},\n\nWe've received your shipping payment of ${currencySymbol || '₹'}${amount} for Order ${orderId}.\n\nYour order is now being prepared for dispatch. We'll notify you with tracking details once shipped.\n\nThank you for shopping with House of Avira!`,
+    text: `Hi ${customerName || 'there'},\n\nWe've received your shipping payment of ${currencySymbol || '₹'}${bill.shippingAmount} for Order ${orderId} (Invoice ${bill.invoiceNumber}).\nPayment Status: ${bill.paymentStatusLabel}${bill.razorpayPaymentId ? ` (Ref: ${bill.razorpayPaymentId})` : ''}\nGrand Total: ${currencySymbol || '₹'}${bill.grandTotal} (${bill.grandTotalWords})\n\nYour order is now being prepared for dispatch.${billLinkLine}\n\nThank you for shopping with House of Avira!`,
     replyTo: BRAND.email,
   };
 

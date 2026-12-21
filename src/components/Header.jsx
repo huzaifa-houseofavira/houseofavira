@@ -263,7 +263,7 @@ export default function Header() {
   const topBannerClass = 'bg-[#8A001A] text-white';
 
   return (
-    <header className="sticky top-0 z-50 w-full flex flex-col">
+    <header className="sticky top-0 z-50 w-full flex flex-col print:hidden">
       {/* Top Banner */}
       <div className={`w-full py-2 px-4 text-[10px] md:text-xs tracking-widest font-[family-name:var(--font-playfair)] relative transition-colors ${topBannerClass}`}>
         

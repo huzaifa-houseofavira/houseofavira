@@ -10,8 +10,10 @@ function ShippingSuccessContent() {
 
   const [status, setStatus] = useState('loading');
   const [errorMessage, setErrorMessage] = useState('');
+  const [resolvedInvoiceId, setResolvedInvoiceId] = useState('');
 
   const invoiceId = searchParams.get('invoice_id');
+  const displayInvoiceId = resolvedInvoiceId || invoiceId;
   const razorpayPaymentId = searchParams.get('razorpay_payment_id');
   const razorpayPaymentLinkId = searchParams.get('razorpay_payment_link_id');
   const razorpayPaymentLinkStatus = searchParams.get('razorpay_payment_link_status');
@@ -47,6 +49,9 @@ function ShippingSuccessContent() {
         }
 
         if (!cancelled) {
+          if (data.invoice_id) {
+            setResolvedInvoiceId(data.invoice_id);
+          }
           setStatus('success');
         }
       } catch (error) {
@@ -95,9 +100,16 @@ function ShippingSuccessContent() {
       <p className="text-[#86868b] max-w-md mb-8">
         Thank you! We have received your shipping payment. Your order is now ready for dispatch, and we will update you with the tracking details shortly.
       </p>
-      <Link href="/account" className="px-8 py-3 bg-black text-white text-sm font-bold uppercase tracking-wider rounded-full hover:bg-gray-800 transition-colors">
-        View Order Status
-      </Link>
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <Link href="/account" className="px-8 py-3 bg-black text-white text-sm font-bold uppercase tracking-wider rounded-full hover:bg-gray-800 transition-colors">
+          View Order Status
+        </Link>
+        {displayInvoiceId && (
+          <Link href={`/invoice/${displayInvoiceId}`} className="px-8 py-3 bg-white border border-black/15 text-black text-sm font-bold uppercase tracking-wider rounded-full hover:bg-neutral-100 transition-colors">
+            View / Download Bill
+          </Link>
+        )}
+      </div>
     </div>
   );
 }
