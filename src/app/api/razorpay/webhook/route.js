@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { adminDb } from '@/lib/firebase-admin';
-import { PRODUCT_PAYMENT_STATUS, INVOICE_PAYMENT_STATUS, ORDER_STATUS } from '@/lib/shipping-constants';
+import { PRODUCT_PAYMENT_STATUS } from '@/lib/shipping-constants';
 import {
   confirmAndAssignOrderId,
   sendConfirmationEmailsForOrder,
 } from '@/lib/confirm-order-payment';
+import { confirmShippingInvoicePayment } from '@/lib/confirm-shipping-payment';
 
 export async function POST(request) {
   try {
@@ -114,38 +115,29 @@ export async function POST(request) {
     } else if (event.event === 'payment_link.paid') {
       const paymentLinkEntity = event.payload.payment_link.entity;
       const razorpayPaymentLinkId = paymentLinkEntity.id;
-      
-      const invoicesRef = adminDb.collection('shipping_invoices');
-      const snapshot = await invoicesRef.where('payment_link_id', '==', razorpayPaymentLinkId).get();
-      
-      if (!snapshot.empty) {
-        const invoiceDoc = snapshot.docs[0];
-        const invoiceData = invoiceDoc.data();
-        
-        if (invoiceData.payment_status !== INVOICE_PAYMENT_STATUS.PAID) {
-          const now = new Date().toISOString();
-          const writeBatch = adminDb.batch();
-          
-          writeBatch.update(invoiceDoc.ref, {
-            payment_status: INVOICE_PAYMENT_STATUS.PAID,
-            amount_paid: paymentLinkEntity.amount_paid / 100,
-            paid_at: now,
-            updated_at: now,
-          });
-          
-          if (invoiceData.order_id) {
-            const orderRef = adminDb.collection('orders').doc(invoiceData.order_id);
-            writeBatch.update(orderRef, {
-              order_status: ORDER_STATUS.PROCESSING_DISPATCH,
-              updated_at: now,
-            });
-          }
-          
-          await writeBatch.commit();
-          console.log(`Webhook: Shipping Invoice ${invoiceDoc.id} marked as PAID via payment_link.paid`);
-        } else {
-          console.log(`Webhook: Shipping Invoice ${invoiceDoc.id} already marked as PAID, skipping update.`);
-        }
+      const razorpayPaymentId = event.payload.payment?.entity?.id || null;
+      const amountPaid =
+        Number(paymentLinkEntity.amount_paid) > 0
+          ? Number(paymentLinkEntity.amount_paid) / 100
+          : null;
+
+      const confirmRes = await confirmShippingInvoicePayment({
+        adminDb,
+        paymentLinkId: razorpayPaymentLinkId,
+        amountPaid,
+        razorpayPaymentId,
+        manual: false,
+        sendEmail: true,
+      });
+
+      if (confirmRes.status === 'CONFIRMED') {
+        console.log(
+          `Webhook: Shipping Invoice ${confirmRes.invoiceId} marked as PAID via payment_link.paid`
+        );
+      } else if (confirmRes.status === 'ALREADY_PAID') {
+        console.log(
+          `Webhook: Shipping Invoice ${confirmRes.invoiceId} already marked as PAID, skipping update.`
+        );
       } else {
         console.warn(`Webhook: Invoice with payment_link_id ${razorpayPaymentLinkId} not found.`);
       }

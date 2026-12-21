@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
 import {
-  getCurrencyForCountry,
   INVOICE_STATUS,
-  INVOICE_PAYMENT_STATUS,
-  SHIPPING_PAYMENT_STATUS,
   ORDER_STATUS,
+  isInvoicePaid,
 } from '@/lib/shipping-constants';
-import { sendShippingPaymentReceivedEmail } from '@/lib/email-service';
+import { confirmShippingInvoicePayment } from '@/lib/confirm-shipping-payment';
 
 // GET /api/shipping/invoices/[invoiceId]
 export async function GET(request, { params }) {
@@ -85,44 +83,13 @@ export async function PATCH(request, { params }) {
     switch (action) {
       // ── Mark Paid ──
       case 'mark_paid': {
-        // Update the invoice
-        await invoiceRef.update({
-          invoice_status: INVOICE_STATUS.PAID,
-          payment_status: INVOICE_PAYMENT_STATUS.MANUAL_CONFIRMED,
-          paid_at: now,
-          updated_at: now,
+        await confirmShippingInvoicePayment({
+          adminDb,
+          invoiceId,
+          amountPaid: invoiceData.amount_due,
+          manual: true,
+          sendEmail: true,
         });
-
-        // Update the linked order
-        if (invoiceData.order_id) {
-          const orderRef = adminDb.collection('orders').doc(invoiceData.order_id);
-          const orderDoc = await orderRef.get();
-
-          if (orderDoc.exists) {
-            await orderRef.update({
-              shipping_payment_status: SHIPPING_PAYMENT_STATUS.PAID,
-              order_status: ORDER_STATUS.SHIPPING_PAID,
-              updated_at: now,
-            });
-
-            // Send payment received email
-            const orderData = orderDoc.data();
-            const currency = getCurrencyForCountry(orderData.customer_country);
-
-            try {
-              await sendShippingPaymentReceivedEmail({
-                customerEmail: orderData.customer_email,
-                customerName: orderData.customer_name || orderData.customer_email,
-                orderId: invoiceData.order_id,
-                amount: invoiceData.amount,
-                currencySymbol: currency.symbol,
-              });
-            } catch (emailError) {
-              console.error('Failed to send payment received email:', emailError);
-              // Don't fail the request if email fails — payment is already recorded
-            }
-          }
-        }
 
         return NextResponse.json({
           success: true,
@@ -168,7 +135,7 @@ export async function PATCH(request, { params }) {
       // ── Cancel ──
       case 'cancel': {
         // Only allow cancellation if invoice is not yet paid
-        if (invoiceData.payment_status !== INVOICE_PAYMENT_STATUS.NOT_PAID) {
+        if (isInvoicePaid(invoiceData)) {
           return NextResponse.json(
             {
               error: 'Cannot cancel a paid invoice. Only unpaid invoices can be cancelled.',
@@ -230,7 +197,7 @@ export async function DELETE(request, { params }) {
     const invoiceData = invoiceDoc.data();
     
     // Check if paid
-    if (invoiceData.payment_status !== INVOICE_PAYMENT_STATUS.NOT_PAID) {
+    if (isInvoicePaid(invoiceData)) {
       return NextResponse.json(
         { error: 'Cannot delete a paid invoice.' },
         { status: 400 }

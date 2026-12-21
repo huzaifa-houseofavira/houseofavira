@@ -8,12 +8,21 @@ import {
   generateInvoiceNumber,
   getCurrencyForCountry,
 } from '@/lib/shipping-constants';
-import Razorpay from 'razorpay';
+import { getRazorpayClient } from '@/lib/confirm-shipping-payment';
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+function resolveBaseUrl(request) {
+  const configuredBase = process.env.NEXT_PUBLIC_BASE_URL?.trim();
+  if (configuredBase && !configuredBase.includes('houseofavira.com')) {
+    return configuredBase.replace(/\/+$/, '');
+  }
+  const forwardedHost = request?.headers?.get('x-forwarded-host');
+  const host = forwardedHost || request?.headers?.get('host');
+  if (host && !host.includes('houseofavira.com')) {
+    const proto = host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https';
+    return `${proto}://${host}`;
+  }
+  return 'https://houseofavira.shop';
+}
 
 // ── POST /api/shipping/batches/[batchId]/generate-invoices — Generate shipping invoices ──
 export async function POST(request, { params }) {
@@ -107,6 +116,10 @@ export async function POST(request, { params }) {
       let paymentLinkId = null;
       let paymentLinkUrl = null;
       try {
+        const razorpay = getRazorpayClient();
+        if (!razorpay) {
+          throw new Error('Razorpay credentials not configured');
+        }
         const amountInPaise = Math.round(allocation.rounded_shipping_amount * 100);
         const paymentLink = await razorpay.paymentLink.create({
           amount: amountInPaise,
@@ -123,7 +136,7 @@ export async function POST(request, { params }) {
             sms: false
           },
           reminder_enable: true,
-          callback_url: `${process.env.NEXT_PUBLIC_BASE_URL || 'https://houseofavira.com'}/shipping-success?invoice_id=${invoiceRef.id}`,
+          callback_url: `${resolveBaseUrl(request)}/shipping-success?invoice_id=${invoiceRef.id}`,
           callback_method: 'get'
         });
         paymentLinkId = paymentLink.id;

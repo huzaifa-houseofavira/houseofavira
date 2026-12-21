@@ -1,47 +1,102 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Receipt, Search, Loader2, Send, CheckCircle2, Clock, XCircle, Mail, PackageX, ExternalLink, MessageCircle } from 'lucide-react';
+import {
+  Search,
+  Loader2,
+  Send,
+  CheckCircle2,
+  XCircle,
+  PackageX,
+  MessageCircle,
+  RefreshCw,
+} from 'lucide-react';
 import Link from 'next/link';
 import StatusBadge from '@/components/admin/shipping/StatusBadge';
 import ConfirmModal from '@/components/admin/shipping/ConfirmModal';
-import { formatCurrency, getCurrencyForCountry, isOrderIdMatch } from '@/lib/shipping-constants';
+import { formatCurrency, isInvoicePaid, isOrderIdMatch } from '@/lib/shipping-constants';
 
-export default function InvoicesPage() {
+async function loadInvoicesFromApi({ batchId, sync = false }) {
+  const params = new URLSearchParams();
+  if (batchId) params.set('batch_id', batchId);
+  if (sync) params.set('sync', 'true');
+  const qs = params.toString();
+  const url = `/api/shipping/invoices${qs ? `?${qs}` : ''}`;
+
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Failed to fetch invoices');
+  return res.json();
+}
+
+function InvoicesContent() {
   const searchParams = useSearchParams();
   const initialBatchId = searchParams.get('batch_id');
 
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  
+
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, type: null, data: null });
 
-  const fetchInvoices = async () => {
-    setLoading(true);
-    try {
-      let url = '/api/shipping/invoices';
-      if (initialBatchId) {
-        url += `?batch_id=${initialBatchId}`;
+  const fetchInvoices = useCallback(
+    async ({ sync = false } = {}) => {
+      try {
+        const data = await loadInvoicesFromApi({ batchId: initialBatchId, sync });
+        setInvoices(data.invoices || []);
+
+        if (sync && data.syncedCount > 0) {
+          setSyncNotice(
+            `Synced ${data.syncedCount} paid shipping invoice${data.syncedCount === 1 ? '' : 's'} from Razorpay.`
+          );
+        } else if (sync) {
+          setSyncNotice('');
+        }
+      } catch (err) {
+        console.error(err);
+        if (!sync) {
+          alert('Error fetching invoices');
+        }
+      } finally {
+        setLoading(false);
+        setSyncing(false);
       }
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('Failed to fetch invoices');
-      const data = await res.json();
-      setInvoices(data.invoices || []);
-    } catch (err) {
-      console.error(err);
-      alert('Error fetching invoices');
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [initialBatchId]
+  );
 
   useEffect(() => {
-    fetchInvoices();
+    let cancelled = false;
+    loadInvoicesFromApi({ batchId: initialBatchId, sync: true })
+      .then((data) => {
+        if (cancelled) return;
+        setInvoices(data.invoices || []);
+        if (data.syncedCount > 0) {
+          setSyncNotice(
+            `Synced ${data.syncedCount} paid shipping invoice${data.syncedCount === 1 ? '' : 's'} from Razorpay.`
+          );
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [initialBatchId]);
+
+  const handleManualSync = async () => {
+    setSyncing(true);
+    await fetchInvoices({ sync: true });
+  };
 
   const handleAction = async (invoiceId, action, extraData = {}) => {
     setActionLoading(true);
@@ -52,7 +107,7 @@ export default function InvoicesPage() {
         body: JSON.stringify({ action, ...extraData }),
       });
       if (!res.ok) throw new Error(`Failed to ${action}`);
-      await fetchInvoices();
+      await fetchInvoices({ sync: false });
     } catch (err) {
       console.error(err);
       alert(err.message);
@@ -70,25 +125,7 @@ export default function InvoicesPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to delete invoice');
-      await fetchInvoices();
-    } catch (err) {
-      console.error(err);
-      alert(err.message);
-    } finally {
-      setActionLoading(false);
-      setConfirmModal({ isOpen: false });
-    }
-  };
-  const handleSendEmail = async (invoiceId) => {
-    setActionLoading(true);
-    try {
-      const res = await fetch(`/api/shipping/invoices/${invoiceId}/send`, {
-        method: 'POST'
-      });
-      if (!res.ok) throw new Error('Failed to send email');
-      const data = await res.json();
-      alert(data.message || 'Email sent successfully');
-      await fetchInvoices();
+      await fetchInvoices({ sync: false });
     } catch (err) {
       console.error(err);
       alert(err.message);
@@ -98,14 +135,52 @@ export default function InvoicesPage() {
     }
   };
 
-  const filteredInvoices = invoices.filter(inv => {
+  const handleSendEmail = async (invoiceId) => {
+    setActionLoading(true);
+    try {
+      const res = await fetch(`/api/shipping/invoices/${invoiceId}/send`, {
+        method: 'POST',
+      });
+      if (!res.ok) throw new Error('Failed to send email');
+      const data = await res.json();
+      alert(data.message || 'Email sent successfully');
+      await fetchInvoices({ sync: false });
+    } catch (err) {
+      console.error(err);
+      alert(err.message);
+    } finally {
+      setActionLoading(false);
+      setConfirmModal({ isOpen: false });
+    }
+  };
+
+  const tabCounts = useMemo(() => {
+    let draft = 0;
+    let unpaid = 0;
+    let paid = 0;
+    for (const inv of invoices) {
+      if (isInvoicePaid(inv)) {
+        paid++;
+      } else if (inv.invoice_status !== 'CANCELLED') {
+        unpaid++;
+        if (inv.invoice_status === 'DRAFT') {
+          draft++;
+        }
+      }
+    }
+    return { ALL: invoices.length, DRAFT: draft, UNPAID: unpaid, PAID: paid };
+  }, [invoices]);
+
+  const filteredInvoices = invoices.filter((inv) => {
+    const paid = isInvoicePaid(inv);
+
     // Status filter
     if (filterStatus !== 'ALL') {
-      if (filterStatus === 'UNPAID' && inv.payment_status === 'PAID') return false;
-      if (filterStatus === 'PAID' && inv.payment_status !== 'PAID') return false;
-      if (filterStatus === 'DRAFT' && inv.invoice_status !== 'DRAFT') return false;
+      if (filterStatus === 'UNPAID' && (paid || inv.invoice_status === 'CANCELLED')) return false;
+      if (filterStatus === 'PAID' && !paid) return false;
+      if (filterStatus === 'DRAFT' && (inv.invoice_status !== 'DRAFT' || paid)) return false;
     }
-    
+
     // Search filter
     const trimmed = search.trim();
     if (!trimmed) return true;
@@ -121,21 +196,22 @@ export default function InvoicesPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-32" style={{ fontFamily: '"DM Sans", sans-serif' }}>
+      <div
+        className="flex flex-col items-center justify-center py-32"
+        style={{ fontFamily: 'var(--font-dm-sans), "DM Sans", sans-serif' }}
+      >
         <Loader2 className="w-8 h-8 animate-spin text-[#0071e3] mb-4" />
-        <p className="text-sm font-medium text-[#86868b]">Loading shipping invoices...</p>
+        <p className="text-sm font-medium text-[#86868b]">Loading &amp; syncing shipping invoices...</p>
       </div>
     );
   }
 
   const formatWhatsAppNumber = (phone) => {
     if (!phone) return '';
-    let cleaned = phone.replace(/[^0-9]/g, '');
-    // Fix duplicate 91 (e.g. 9191xxxxxxxxxx -> 14 digits)
+    const cleaned = phone.replace(/[^0-9]/g, '');
     if (cleaned.startsWith('9191') && cleaned.length === 14) {
       return cleaned.substring(2);
     }
-    // Fix 91 followed by 0 (e.g. 910xxxxxxxxxx -> 13 digits)
     if (cleaned.startsWith('910') && cleaned.length === 13) {
       return '91' + cleaned.substring(3);
     }
@@ -143,16 +219,34 @@ export default function InvoicesPage() {
   };
 
   return (
-    <div className="space-y-6" style={{ fontFamily: '"DM Sans", sans-serif' }}>
-      
+    <div
+      className="space-y-6"
+      style={{ fontFamily: 'var(--font-dm-sans), "DM Sans", sans-serif' }}
+    >
       {initialBatchId && (
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-center justify-between">
           <p className="text-sm text-blue-800">
             Filtering invoices for batch: <strong className="font-bold">{initialBatchId}</strong>
           </p>
-          <Link href="/admin/shipping/invoices" className="text-xs text-blue-600 font-bold uppercase tracking-widest hover:underline">
+          <Link
+            href="/admin/shipping/invoices"
+            className="text-xs text-blue-600 font-bold uppercase tracking-widest hover:underline"
+          >
             Clear Filter
           </Link>
+        </div>
+      )}
+
+      {syncNotice && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 flex items-center justify-between text-xs font-medium text-emerald-800">
+          <span>{syncNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSyncNotice('')}
+            className="text-emerald-700 hover:underline font-bold uppercase tracking-wider ml-4"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -164,25 +258,37 @@ export default function InvoicesPage() {
             type="text"
             placeholder="Search invoice, order, customer..."
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-[#d2d2d7] rounded-xl text-sm text-black placeholder-[#86868b] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:border-transparent"
           />
         </div>
 
-        <div className="flex bg-[#e5e5ea] p-1 rounded-lg shrink-0 overflow-x-auto w-full sm:w-auto">
-          {['ALL', 'DRAFT', 'UNPAID', 'PAID'].map(tab => (
-            <button
-              key={tab}
-              onClick={() => setFilterStatus(tab)}
-              className={`px-4 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-md whitespace-nowrap transition-all ${
-                filterStatus === tab 
-                  ? 'bg-white text-black shadow-sm' 
-                  : 'text-[#86868b] hover:text-black'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+        <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={syncing}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-[#d2d2d7] rounded-lg text-[10px] font-bold uppercase tracking-widest text-black hover:bg-[#F5F5F7] disabled:opacity-60 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-[#0071e3]' : ''}`} />
+            {syncing ? 'Syncing...' : 'Sync Razorpay'}
+          </button>
+
+          <div className="flex bg-[#e5e5ea] p-1 rounded-lg shrink-0 overflow-x-auto">
+            {['ALL', 'DRAFT', 'UNPAID', 'PAID'].map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setFilterStatus(tab)}
+                className={`px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-widest rounded-md whitespace-nowrap transition-all cursor-pointer ${
+                  filterStatus === tab
+                    ? 'bg-white text-black shadow-sm'
+                    : 'text-[#86868b] hover:text-black'
+                }`}
+              >
+                {tab} ({tabCounts[tab]})
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -192,7 +298,7 @@ export default function InvoicesPage() {
           <PackageX className="w-12 h-12 text-[#d2d2d7] mb-4" />
           <h3 className="text-lg font-semibold text-black mb-1">No Invoices Found</h3>
           <p className="text-sm text-[#86868b]">
-            {invoices.length === 0 
+            {invoices.length === 0
               ? 'Invoices will appear here once generated from a shipment batch.'
               : 'No invoices match your current filters.'}
           </p>
@@ -207,95 +313,119 @@ export default function InvoicesPage() {
                   <th className="px-5 py-4">Customer</th>
                   <th className="px-5 py-4">Batch</th>
                   <th className="px-5 py-4">Linked Order</th>
-                  <th className="px-5 py-4">Amount Due</th>
+                  <th className="px-5 py-4">Amount</th>
                   <th className="px-5 py-4">Invoice Status</th>
                   <th className="px-5 py-4">Payment</th>
-                  <th className="px-5 py-4">Sent At</th>
+                  <th className="px-5 py-4">Sent / Paid At</th>
                   <th className="px-5 py-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#d2d2d7]/30">
-                {filteredInvoices.map(inv => (
-                  <tr key={inv.id} className="hover:bg-[#F5F5F7]/50 transition-colors">
-                    <td className="px-5 py-4 whitespace-nowrap">
-                      <span className="text-xs font-bold text-black">{inv.invoice_number}</span>
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="flex flex-col">
-                        <span className="text-sm font-semibold text-black">{inv.customer_name}</span>
-                        <span className="text-[11px] text-[#86868b]">{inv.customer_email}</span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4 whitespace-nowrap">
-                      <div className="text-xs font-bold text-[#86868b] flex items-center gap-1.5">
-                        <Link href={`/admin/shipping/batches/${inv.batch_id}`} className="hover:text-[#0071e3] transition-colors" title="View Batch">
-                          {inv.batch_name || inv.batch_id.substring(0,8)}
-                        </Link>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4 whitespace-nowrap text-sm text-[#86868b]">
-                      #{inv.order_id}
-                    </td>
-                    <td className="px-5 py-4 whitespace-nowrap">
-                      <span className="text-sm font-bold text-black">
-                        {/* We don't have country directly on invoice, assume INR for display or add it later. In real scenario we'd fetch it or store it. Defaulting to INR format for now as per prompt request */}
-                        {formatCurrency(inv.amount_due, 'INR')} 
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 whitespace-nowrap">
-                      <StatusBadge status={inv.invoice_status} />
-                    </td>
-                    <td className="px-5 py-4 whitespace-nowrap">
-                      <StatusBadge status={inv.payment_status} />
-                    </td>
-                    <td className="px-5 py-4 whitespace-nowrap text-xs text-[#86868b]">
-                      {inv.sent_at ? new Date(inv.sent_at).toLocaleDateString() : '—'}
-                    </td>
-                    <td className="px-5 py-4 whitespace-nowrap text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {inv.payment_status !== 'PAID' && inv.invoice_status !== 'CANCELLED' && (
-                          <>
-                            <button
-                              onClick={() => setConfirmModal({ type: 'SEND_EMAIL', isOpen: true, data: inv })}
-                              className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-blue-50 hover:text-blue-600 transition-colors"
-                              title={inv.invoice_status === 'DRAFT' ? "Send Invoice Email" : "Resend Email"}
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                            </button>
-                            <a
-                              href={`https://wa.me/${formatWhatsAppNumber(inv.customer_phone)}?text=${encodeURIComponent(`Hello ${inv.customer_name},\n\nHere is your shipping invoice ${inv.invoice_number} linked to order #${inv.order_id} at House of Avira.\n\nAmount Due: ${formatCurrency(inv.amount_due, 'INR')}\n\n${inv.payment_link_url ? `Please pay here: ${inv.payment_link_url}` : 'Please complete the payment to proceed with shipping.'}\n\nLet us know if you need any help!`)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-green-50 hover:text-green-600 transition-colors"
-                              title="Send via WhatsApp"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                            </a>
-                            <button
-                              onClick={() => setConfirmModal({ type: 'MARK_PAID', isOpen: true, data: inv })}
-                              className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-green-50 hover:text-green-600 transition-colors"
-                              title="Mark as Paid"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setConfirmModal({ type: 'CANCEL', isOpen: true, data: inv })}
-                              className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-red-50 hover:text-red-600 transition-colors"
-                              title="Delete Invoice"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                        {inv.payment_status === 'PAID' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-green-600 bg-green-50 px-2 py-1 rounded">
-                            <CheckCircle2 className="w-3 h-3" /> Paid
+                {filteredInvoices.map((inv) => {
+                  const paid = isInvoicePaid(inv);
+                  return (
+                    <tr key={inv.id} className="hover:bg-[#F5F5F7]/50 transition-colors">
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        <span className="text-xs font-bold text-black">{inv.invoice_number}</span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex flex-col">
+                          <span className="text-sm font-semibold text-black">{inv.customer_name}</span>
+                          <span className="text-[11px] text-[#86868b]">{inv.customer_email}</span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        <div className="text-xs font-bold text-[#86868b] flex items-center gap-1.5">
+                          <Link
+                            href={`/admin/shipping/batches/${inv.batch_id}`}
+                            className="hover:text-[#0071e3] transition-colors"
+                            title="View Batch"
+                          >
+                            {inv.batch_name || inv.batch_id?.substring(0, 8)}
+                          </Link>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap text-sm text-[#86868b]">
+                        #{inv.order_id}
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        <span className="text-sm font-bold text-black">
+                          {formatCurrency(
+                            paid && Number(inv.amount_paid) > 0 ? inv.amount_paid : inv.amount_due,
+                            'INR'
+                          )}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        <StatusBadge status={paid ? 'PAID' : inv.invoice_status} />
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        <StatusBadge status={inv.payment_status} />
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap text-xs text-[#86868b]">
+                        {paid && inv.paid_at ? (
+                          <span className="text-green-700 font-medium">
+                            Paid {new Date(inv.paid_at).toLocaleDateString()}
                           </span>
+                        ) : inv.sent_at ? (
+                          `Sent ${new Date(inv.sent_at).toLocaleDateString()}`
+                        ) : (
+                          '—'
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-5 py-4 whitespace-nowrap text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {!paid && inv.invoice_status !== 'CANCELLED' && (
+                            <>
+                              <button
+                                onClick={() =>
+                                  setConfirmModal({ type: 'SEND_EMAIL', isOpen: true, data: inv })
+                                }
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-blue-50 hover:text-blue-600 transition-colors"
+                                title={inv.invoice_status === 'DRAFT' ? 'Send Invoice Email' : 'Resend Email'}
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                              </button>
+                              <a
+                                href={`https://wa.me/${formatWhatsAppNumber(inv.customer_phone)}?text=${encodeURIComponent(`Hello ${inv.customer_name},\n\nHere is your shipping invoice ${inv.invoice_number} linked to order #${inv.order_id} at House of Avira.\n\nAmount Due: ${formatCurrency(inv.amount_due, 'INR')}\n\n${inv.payment_link_url ? `Please pay here: ${inv.payment_link_url}` : 'Please complete the payment to proceed with shipping.'}\n\nLet us know if you need any help!`)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-green-50 hover:text-green-600 transition-colors"
+                                title="Send via WhatsApp"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                              </a>
+                              <button
+                                onClick={() =>
+                                  setConfirmModal({ type: 'MARK_PAID', isOpen: true, data: inv })
+                                }
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-green-50 hover:text-green-600 transition-colors"
+                                title="Mark as Paid"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() =>
+                                  setConfirmModal({ type: 'CANCEL', isOpen: true, data: inv })
+                                }
+                                className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868b] flex items-center justify-center hover:bg-red-50 hover:text-red-600 transition-colors"
+                                title="Delete Invoice"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                          {paid && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-green-600 bg-green-50 px-2 py-1 rounded">
+                              <CheckCircle2 className="w-3 h-3" />{' '}
+                              {inv.payment_status === 'MANUAL_CONFIRMED' ? 'Paid (Manual)' : 'Paid'}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -333,7 +463,24 @@ export default function InvoicesPage() {
         confirmVariant="destructive"
         loading={actionLoading}
       />
-
     </div>
+  );
+}
+
+export default function InvoicesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          className="flex flex-col items-center justify-center py-32"
+          style={{ fontFamily: 'var(--font-dm-sans), "DM Sans", sans-serif' }}
+        >
+          <Loader2 className="w-8 h-8 animate-spin text-[#0071e3] mb-4" />
+          <p className="text-sm font-medium text-[#86868b]">Loading shipping invoices...</p>
+        </div>
+      }
+    >
+      <InvoicesContent />
+    </Suspense>
   );
 }

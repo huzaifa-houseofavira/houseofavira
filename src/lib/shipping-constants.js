@@ -162,6 +162,18 @@ export function isOrderProductPaid(order) {
 }
 
 /**
+ * Returns true if a shipping invoice has been paid (either via Razorpay or manual admin confirmation).
+ */
+export function isInvoicePaid(invoice) {
+  if (!invoice) return false;
+  return (
+    invoice.payment_status === INVOICE_PAYMENT_STATUS.PAID ||
+    invoice.payment_status === INVOICE_PAYMENT_STATUS.MANUAL_CONFIRMED ||
+    invoice.invoice_status === INVOICE_STATUS.PAID
+  );
+}
+
+/**
  * Returns true if an ID follows the official HOA sequential order format (e.g. HOA001).
  */
 export function isOfficialOrderId(id) {
