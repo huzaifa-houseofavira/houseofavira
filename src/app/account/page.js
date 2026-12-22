@@ -10,6 +10,11 @@ import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { getStatusColor, ORDER_STATUS_LABELS, formatCurrency } from '@/lib/shipping-constants';
 import { trackPurchase } from '@/lib/analytics';
+import {
+  checkOrderPaymentStatus,
+  recoverPendingBrowserPayment,
+  verifyProductPaymentWithRetry,
+} from '@/lib/verify-payment-client';
 import Script from 'next/script';
 
 export default function AccountPage() {
@@ -47,6 +52,7 @@ export default function AccountPage() {
       if (!user || !user.email) return;
       try {
         setLoadingOrders(true);
+        await recoverPendingBrowserPayment();
         const res = await fetch(`/api/orders/user?email=${encodeURIComponent(user.email)}`);
         const data = await res.json();
         
@@ -101,6 +107,12 @@ export default function AccountPage() {
         alert(data.message || 'Failed to initialize payment.');
         return;
       }
+
+      if (data.already_paid && data.order_id) {
+        alert(data.message || 'Your payment was already confirmed!');
+        router.push(`/order-success?orderId=${data.order_id}`);
+        return;
+      }
       
       const { db_order_id, order_id, amount, currency, customer_info } = data;
       
@@ -118,19 +130,14 @@ export default function AccountPage() {
         order_id: order_id,
         handler: async function (response) {
           try {
-            const verifyRes = await fetch('/api/verify-payment', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
-                db_order_id: db_order_id,
-              }),
+            const verifyData = await verifyProductPaymentWithRetry({
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_signature: response.razorpay_signature,
+              db_order_id: db_order_id,
             });
-            const verifyData = await verifyRes.json();
             if (verifyData.success) {
-              const finalOrderId = verifyData.db_order_id || verifyData.order_id;
+              const finalOrderId = verifyData.order_id;
               const retriedOrder = orders.find((o) => o.id === orderId);
               if (finalOrderId) {
                 trackPurchase({
@@ -156,7 +163,15 @@ export default function AccountPage() {
           email: customer_info?.email || user?.email || '',
           contact: customer_info?.phone || user?.phone || '',
         },
-        theme: { color: '#000000' }
+        theme: { color: '#000000' },
+        modal: {
+          ondismiss: async function () {
+            const check = await checkOrderPaymentStatus(db_order_id);
+            if (check.confirmed && check.order_id) {
+              router.push(`/order-success?orderId=${check.order_id}`);
+            }
+          },
+        },
       };
 
       const paymentObject = new window.Razorpay(options);

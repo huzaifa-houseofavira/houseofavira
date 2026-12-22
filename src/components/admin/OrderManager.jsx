@@ -1,14 +1,29 @@
 'use client';
 import { LumaSpin } from '@/components/ui/luma-spin';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   formatCurrency,
   isOrderProductPaid,
   matchesOrderSearch,
 } from '@/lib/shipping-constants';
-import { Loader2, X, Phone, Mail, MapPin, CreditCard, Clock, Package, AtSign, Search, Plus } from 'lucide-react';
+import {
+  Loader2,
+  X,
+  Phone,
+  Mail,
+  MapPin,
+  CreditCard,
+  Clock,
+  Package,
+  AtSign,
+  Search,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import StatusBadge from './shipping/StatusBadge';
+import VerifyOrderPaymentModal from './VerifyOrderPaymentModal';
 import Image from 'next/image';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
@@ -95,38 +110,83 @@ export default function OrderManager({ onAddOrder }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [resendingEmail, setResendingEmail] = useState(null);
   const [emailMessage, setEmailMessage] = useState(null);
+  const [syncingRazorpay, setSyncingRazorpay] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
+  const [verifyModalOrder, setVerifyModalOrder] = useState(null);
+
+  const loadAdminOrders = useCallback(async ({ sync = true } = {}) => {
+    const res = await fetch(`/api/admin/orders${sync ? '?sync=true' : ''}`, {
+      cache: 'no-store',
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.message || 'Failed to load orders');
+    }
+    return data;
+  }, []);
 
   useEffect(() => {
-    async function fetchAllOrders() {
-      try {
-        setLoading(true);
-        setError(null);
-        const res = await fetch('/api/admin/orders', { cache: 'no-store' });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.message || 'Failed to load orders');
-        }
+    let cancelled = false;
+    loadAdminOrders({ sync: true })
+      .then((data) => {
+        if (cancelled) return;
         setOrders(data.orders || []);
-      } catch (err) {
-        console.error("Failed to fetch admin orders:", err);
+        setError(null);
+        if (data.syncedCount > 0) {
+          setSyncNotice(
+            `Auto-confirmed ${data.syncedCount} paid order${data.syncedCount === 1 ? '' : 's'} from Razorpay.`
+          );
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('Failed to fetch admin orders:', err);
         setError(err.message);
-      } finally {
-        setLoading(false);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadAdminOrders]);
+
+  const handleManualSyncRazorpay = async () => {
+    try {
+      setSyncingRazorpay(true);
+      const data = await loadAdminOrders({ sync: true });
+      setOrders(data.orders || []);
+      setError(null);
+      if (data.syncedCount > 0) {
+        setSyncNotice(
+          `Synced & confirmed ${data.syncedCount} paid order${data.syncedCount === 1 ? '' : 's'} from Razorpay.`
+        );
+      } else {
+        setSyncNotice('All unconfirmed checkouts checked against Razorpay — no new captured payments found.');
       }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncingRazorpay(false);
     }
-    fetchAllOrders();
-  }, []);
+  };
+
+  useEffect(() => {
+    document.body.style.overflow = selectedOrder ? 'hidden' : 'auto';
+    return () => {
+      document.body.style.overflow = 'auto';
+    };
+  }, [selectedOrder]);
 
   const openModal = (order) => {
     setSelectedOrder(order);
     setEmailMessage(null);
-    document.body.style.overflow = 'hidden';
   };
 
   const closeModal = () => {
     setSelectedOrder(null);
     setEmailMessage(null);
-    document.body.style.overflow = 'auto';
   };
 
   const handleResendEmail = async (orderId) => {
@@ -166,12 +226,12 @@ export default function OrderManager({ onAddOrder }) {
 
   const filteredOrders = searchMatchedOrders.filter(order => {
     if (statusFilter === 'paid') return isOrderProductPaid(order);
-    if (statusFilter === 'placed') return !isOrderProductPaid(order) && order.order_status === 'PLACED';
+    if (statusFilter === 'placed') return !isOrderProductPaid(order);
     return true;
   });
 
   const paidCount = orders.filter(isOrderProductPaid).length;
-  const placedCount = orders.filter(o => !isOrderProductPaid(o) && o.order_status === 'PLACED').length;
+  const placedCount = orders.filter(o => !isOrderProductPaid(o)).length;
 
   return (
     <div className="bg-white rounded-2xl border border-[#d2d2d7]/50 shadow-sm overflow-hidden font-dm-sans">
@@ -217,7 +277,16 @@ export default function OrderManager({ onAddOrder }) {
             </button>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+            <button
+              type="button"
+              onClick={handleManualSyncRazorpay}
+              disabled={syncingRazorpay}
+              className="shrink-0 flex items-center gap-2 bg-white border border-[#d2d2d7] hover:bg-[#F5F5F7] text-black px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-sm disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingRazorpay ? 'animate-spin text-[#0071e3]' : ''}`} />
+              <span>{syncingRazorpay ? 'Syncing...' : 'Sync Razorpay'}</span>
+            </button>
             {orders.length > 0 && (
               <div className="relative w-full sm:w-64 max-w-full">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#86868b]" />
@@ -242,6 +311,19 @@ export default function OrderManager({ onAddOrder }) {
           </div>
         </div>
       </div>
+
+      {syncNotice && (
+        <div className="mx-6 mt-4 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs font-medium text-emerald-800">
+          <span>{syncNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSyncNotice('')}
+            className="text-emerald-700 hover:underline font-bold uppercase tracking-wider ml-4"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
@@ -406,8 +488,18 @@ export default function OrderManager({ onAddOrder }) {
                             )}
                           </>
                         ) : (
-                          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                            Order ID & confirmation email are assigned only after product payment is confirmed.
+                          <div className="space-y-2.5">
+                            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                              Order ID &amp; confirmation email are assigned only after product payment is confirmed.
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setVerifyModalOrder(selectedOrder)}
+                              className="w-full py-2 px-3 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Verify Payment with Razorpay</span>
+                            </button>
                           </div>
                         )}
                       </div>
@@ -499,6 +591,20 @@ export default function OrderManager({ onAddOrder }) {
           </div>
         </div>
       )}
+
+      <VerifyOrderPaymentModal
+        isOpen={Boolean(verifyModalOrder)}
+        order={verifyModalOrder}
+        onClose={() => setVerifyModalOrder(null)}
+        onConfirmed={async (confirmedOrder) => {
+          const data = await loadAdminOrders({ sync: false });
+          setOrders(data.orders || []);
+          if (confirmedOrder?.id) {
+            const refreshed = (data.orders || []).find((o) => o.id === confirmedOrder.id);
+            setSelectedOrder(refreshed || confirmedOrder);
+          }
+        }}
+      />
     </div>
   );
 }

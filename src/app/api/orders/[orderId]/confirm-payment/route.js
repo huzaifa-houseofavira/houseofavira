@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
-import { confirmAndAssignOrderId } from '@/lib/confirm-order-payment';
+import {
+  confirmAndAssignOrderId,
+  sendConfirmationEmailsForOrder,
+} from '@/lib/confirm-order-payment';
 
 export async function POST(request, { params }) {
   try {
     const { orderId } = await params;
+    const body = await request.json().catch(() => ({}));
+    const sendEmail = body.send_email !== false;
 
     if (!orderId) {
       return NextResponse.json(
@@ -35,9 +40,17 @@ export async function POST(request, { params }) {
 
     if (result.status === 'ALREADY_CONFIRMED') {
       return NextResponse.json(
-        { success: false, message: 'Payment has already been confirmed for this order.', orderId: result.finalOrderId },
+        {
+          success: false,
+          message: 'Payment has already been confirmed for this order.',
+          orderId: result.finalOrderId,
+        },
         { status: 409 }
       );
+    }
+
+    if (sendEmail && result.orderData?.customer_email) {
+      await sendConfirmationEmailsForOrder(adminDb, result.finalOrderId, result.orderData);
     }
 
     return NextResponse.json({

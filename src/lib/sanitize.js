@@ -57,16 +57,22 @@ export function sanitizeHtml(str) {
  * Convenience method for sanitizing an entire order's customer inputs
  */
 export function sanitizeOrderInput(data) {
+  const rawPhone = data.customer_phone ?? data.customer_info?.phone;
+  const rawLine1 = data.shipping_address?.addressLine1 ?? data.shipping_address?.line1;
+  const rawLine2 = data.shipping_address?.addressLine2 ?? data.shipping_address?.line2;
+
   return {
     ...data,
     customer_name: sanitizeString(data.customer_name, 100),
     customer_email: sanitizeEmail(data.customer_email),
-    customer_phone: sanitizePhone(data.customer_phone),
+    customer_phone: sanitizePhone(rawPhone),
     instagram: sanitizeString(data.instagram, 50),
     shipping_address: {
       ...data.shipping_address,
-      line1: sanitizeString(data.shipping_address?.line1, 200),
-      line2: sanitizeString(data.shipping_address?.line2, 200),
+      addressLine1: sanitizeString(rawLine1, 200),
+      addressLine2: sanitizeString(rawLine2, 200),
+      line1: sanitizeString(rawLine1, 200),
+      line2: sanitizeString(rawLine2, 200),
       city: sanitizeString(data.shipping_address?.city, 100),
       state: sanitizeString(data.shipping_address?.state, 100),
       pincode: sanitizeString(data.shipping_address?.pincode, 20),

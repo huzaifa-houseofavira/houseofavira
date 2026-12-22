@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { adminDb } from '@/lib/firebase-admin';
 import {
+  buildPaymentDetails,
   confirmAndAssignOrderId,
   sendConfirmationEmailsForOrder,
 } from '@/lib/confirm-order-payment';
+import { getRazorpayClient } from '@/lib/confirm-shipping-payment';
 
 export async function POST(request) {
   try {
@@ -36,12 +38,39 @@ export async function POST(request) {
       throw new Error('Database not connected.');
     }
 
-    // Atomically confirm payment and assign the official #HOA order ID
+    // Best-effort enrichment of payment method details & receipt from Razorpay
+    let paymentDetails = null;
+    let receiptOrderId = null;
+    const razorpay = getRazorpayClient();
+    if (razorpay) {
+      try {
+        const paymentEntity = await razorpay.payments.fetch(razorpay_payment_id);
+        if (paymentEntity) {
+          paymentDetails = buildPaymentDetails(paymentEntity);
+        }
+      } catch (err) {
+        console.warn('verify-payment: could not enrich payment details:', err.message);
+      }
+      try {
+        const rzpOrder = await razorpay.orders.fetch(razorpay_order_id);
+        if (rzpOrder?.receipt) {
+          receiptOrderId = rzpOrder.receipt;
+        }
+      } catch {
+        // Optional receipt lookup
+      }
+    }
+
+    // Atomically confirm payment and assign the official #HOA order ID.
+    // Cryptographic Razorpay signature above proves authenticity even if retry_order_ids rotated.
     const result = await confirmAndAssignOrderId({
       adminDb,
       orderId: db_order_id,
       razorpayOrderId: razorpay_order_id,
       razorpayPaymentId: razorpay_payment_id,
+      paymentDetails,
+      receiptOrderId,
+      allowRelink: true,
     });
 
     if (result.status === 'NOT_FOUND') {
@@ -58,8 +87,11 @@ export async function POST(request) {
       );
     }
 
-    // Send confirmation emails only if this call performed the confirmation transition
-    if (result.status === 'CONFIRMED') {
+    // Send confirmation emails if this call confirmed the order OR if an earlier confirmation failed email
+    if (
+      result.status === 'CONFIRMED' ||
+      (result.status === 'ALREADY_CONFIRMED' && result.orderData?.confirmation_email_sent !== true)
+    ) {
       await sendConfirmationEmailsForOrder(adminDb, result.finalOrderId, result.orderData);
     }
 

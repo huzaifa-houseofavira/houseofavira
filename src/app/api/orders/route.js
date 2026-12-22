@@ -192,6 +192,7 @@ export async function POST(request) {
     await adminDb.collection('orders').doc(tempOrderId).set({
       ...cleanOrderData,
       razorpay_order_id: razorpayOrder.id,
+      razorpay_order_ids: [razorpayOrder.id],
     });
 
     // Note: Emails and official #HOA order IDs are generated only after payment confirmation.

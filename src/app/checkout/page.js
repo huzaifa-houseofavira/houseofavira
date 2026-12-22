@@ -14,6 +14,11 @@ import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useRouter } from 'next/navigation';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import { trackBeginCheckout, trackPurchase } from '@/lib/analytics';
+import {
+  checkOrderPaymentStatus,
+  recoverPendingBrowserPayment,
+  verifyProductPaymentWithRetry,
+} from '@/lib/verify-payment-client';
 
 
 
@@ -152,10 +157,27 @@ export default function CheckoutPage() {
     }
   }, [mounted, cart, totalPayable, appliedCoupon]);
 
-  // Clear pending payment if cart changes
+  // Clear pending payment if cart or discount changes
   useEffect(() => {
     setPendingPayment(null);
-  }, [cart]);
+  }, [cart, discountAmount]);
+
+  // Recover any interrupted mobile verification if user reloads /checkout right after UPI payment
+  useEffect(() => {
+    if (!mounted) return;
+    let active = true;
+    recoverPendingBrowserPayment().then(async (res) => {
+      if (active && res?.success && res?.order_id) {
+        if (typeof clearCart === 'function') {
+          await clearCart().catch(() => {});
+        }
+        router.replace(`/order-success?orderId=${res.order_id}`);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [mounted, clearCart, router]);
 
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
@@ -206,8 +228,18 @@ export default function CheckoutPage() {
 
     setIsLoading(true);
 
-    // If we already have a pending payment for this exact cart state, just retry Razorpay
+    // Before reusing a pending checkout order, verify it wasn't already paid on Razorpay
     if (pendingPayment) {
+      const existingCheck = await checkOrderPaymentStatus(pendingPayment.db_order_id);
+      if (existingCheck.confirmed) {
+        if (typeof clearCart === 'function') {
+          await clearCart().catch(() => {});
+        } else {
+          useCartStore.setState({ cart: [], discountAmount: 0, appliedCoupon: null });
+        }
+        router.push(`/order-success?orderId=${existingCheck.order_id}`);
+        return;
+      }
       openRazorpay(pendingPayment.db_order_id, pendingPayment.order_id, pendingPayment.amount, pendingPayment.currency);
       return;
     }
@@ -285,20 +317,14 @@ export default function CheckoutPage() {
         order_id: order_id,
         handler: async function (response) {
           try {
-            const verifyRes = await fetch('/api/verify-payment', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_signature: response.razorpay_signature,
-                db_order_id: db_order_id,
-              }),
+            const verifyData = await verifyProductPaymentWithRetry({
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_signature: response.razorpay_signature,
+              db_order_id: db_order_id,
             });
-
-            const verifyData = await verifyRes.json();
             if (verifyData.success) {
-              const finalOrderId = verifyData.db_order_id || verifyData.order_id || db_order_id;
+              const finalOrderId = verifyData.order_id || db_order_id;
               trackPurchase({
                 transactionId: finalOrderId,
                 items: cart,
@@ -314,12 +340,12 @@ export default function CheckoutPage() {
               // Redirect to success page with the finalized #HOA order ID
               router.push(`/order-success?orderId=${finalOrderId}`);
             } else {
-              alert('Payment verification failed: ' + verifyData.message);
+              alert('Payment verification failed: ' + (verifyData.message || 'Please check My Account if amount was debited.'));
               setIsLoading(false);
             }
           } catch (error) {
             console.error('Verify error:', error);
-            alert('Payment verification failed.');
+            alert('Payment verification failed. Please check My Account if amount was debited.');
             setIsLoading(false);
           }
         },
@@ -332,7 +358,17 @@ export default function CheckoutPage() {
           color: '#000000',
         },
         modal: {
-          ondismiss: function () {
+          ondismiss: async function () {
+            const check = await checkOrderPaymentStatus(db_order_id);
+            if (check.confirmed) {
+              if (typeof clearCart === 'function') {
+                await clearCart().catch(() => {});
+              } else {
+                useCartStore.setState({ cart: [], discountAmount: 0, appliedCoupon: null });
+              }
+              router.push(`/order-success?orderId=${check.order_id}`);
+              return;
+            }
             setIsLoading(false);
           },
         },
