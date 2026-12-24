@@ -1,7 +1,12 @@
 import Link from 'next/link';
 import { Globe } from 'lucide-react';
 import { adminDb } from '@/lib/firebase-admin';
-import { getCurrencyForCountry } from '@/lib/shipping-constants';
+import { getCurrencyForCountry, isInvoicePaid } from '@/lib/shipping-constants';
+import {
+  confirmShippingInvoicePayment,
+  extractPaymentLinkPaymentInfo,
+  getRazorpayClient,
+} from '@/lib/confirm-shipping-payment';
 import {
   buildBillViewModel,
   formatBillCurrency,
@@ -67,7 +72,35 @@ export default async function OfficialInvoicePage({ params }) {
     );
   }
 
-  const invoiceData = invoiceDoc.data();
+  let invoiceData = invoiceDoc.data();
+
+  // Live self-heal if customer opens their official bill after paying on Razorpay without browser callback
+  if (!isInvoicePaid(invoiceData) && invoiceData.payment_link_id) {
+    try {
+      const razorpay = getRazorpayClient();
+      if (razorpay) {
+        const paymentLink = await razorpay.paymentLink.fetch(invoiceData.payment_link_id);
+        const info = extractPaymentLinkPaymentInfo(paymentLink, invoiceData.amount_due);
+        if (info.paid) {
+          const confirmRes = await confirmShippingInvoicePayment({
+            adminDb,
+            invoiceId: invoiceDoc.id,
+            paymentLinkId: paymentLink.id,
+            amountPaid: info.amountPaid,
+            razorpayPaymentId: info.razorpayPaymentId,
+            manual: false,
+            sendEmail: true,
+          });
+          if (confirmRes.invoiceData) {
+            invoiceData = confirmRes.invoiceData;
+          }
+        }
+      }
+    } catch (syncErr) {
+      console.warn('Invoice page live Razorpay sync skipped:', syncErr.message);
+    }
+  }
+
   let orderData = null;
   if (invoiceData.order_id) {
     const orderDoc = await adminDb.collection('orders').doc(invoiceData.order_id).get();

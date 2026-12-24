@@ -1,6 +1,7 @@
-import nodemailer from 'nodemailer';
 import { NextResponse } from 'next/server';
 import { sanitizeString, sanitizeEmail } from '@/lib/sanitize';
+import { BRAND, sendMailMessage } from '@/lib/email-service';
+import { escapeHtml } from '@/lib/shipping-bill';
 
 export async function POST(request) {
   try {
@@ -10,34 +11,21 @@ export async function POST(request) {
     const projectInfo = sanitizeString(rawBody.projectInfo, 2000);
     const categories = Array.isArray(rawBody.categories) ? rawBody.categories.map(c => sanitizeString(c, 50)) : [];
 
-
-    // Warn if missing
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-      console.warn("EMAIL_USER or EMAIL_PASS is not set in environment variables.");
+    if (!name || !email || !projectInfo) {
+      return NextResponse.json(
+        { success: false, message: 'Name, email, and inquiry details are required.' },
+        { status: 400 }
+      );
     }
 
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.EMAIL_USER || 'placeholder@gmail.com',
-        pass: process.env.EMAIL_PASS || 'placeholder_password',
-      },
-    });
+    const adminInbox = (process.env.ADMIN_NOTIFICATION_EMAIL || 'houseofavira@gmail.com').trim();
+    const safeCategories = categories.length > 0 ? categories.join(', ') : 'None selected';
 
-    const mailOptions = {
-      from: process.env.EMAIL_USER || 'placeholder@gmail.com',
-      to: 'houseofavira@gmail.com',
+    await sendMailMessage({
+      to: adminInbox,
+      replyTo: email,
       subject: `NEW INQUIRY: Contact Form Submission from ${name}`,
-      text: `
-NEW INQUIRY
------------------------------
-Name: ${name}
-Email: ${email}
-Categories: ${categories.join(', ') || 'None selected'}
-
-Project/Inquiry Info:
-${projectInfo}
-      `,
+      text: `NEW INQUIRY\n-----------------------------\nName: ${name}\nEmail: ${email}\nCategories: ${safeCategories}\n\nProject/Inquiry Info:\n${projectInfo}`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
           <div style="background-color: #000000; padding: 20px; text-align: center;">
@@ -48,42 +36,37 @@ ${projectInfo}
             <table style="width: 100%; border-collapse: collapse; margin-bottom: 25px;">
               <tr>
                 <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; width: 120px; color: #666666; font-weight: bold;">Name:</td>
-                <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #333333;">${name}</td>
+                <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #333333;">${escapeHtml(name)}</td>
               </tr>
               <tr>
                 <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #666666; font-weight: bold;">Email:</td>
                 <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0;">
-                  <a href="mailto:${email}" style="color: #000000; text-decoration: underline;">${email}</a>
+                  <a href="mailto:${escapeHtml(email)}" style="color: #000000; text-decoration: underline;">${escapeHtml(email)}</a>
                 </td>
               </tr>
               <tr>
                 <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #666666; font-weight: bold;">Categories:</td>
                 <td style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; color: #333333;">
                   <span style="background-color: #f5f5f5; padding: 4px 8px; border-radius: 4px; font-size: 14px;">
-                    ${categories.join(', ') || 'None selected'}
+                    ${escapeHtml(safeCategories)}
                   </span>
                 </td>
               </tr>
             </table>
             
             <h2 style="color: #333333; margin-top: 0; border-bottom: 2px solid #f0f0f0; padding-bottom: 10px;">Inquiry Details</h2>
-            <div style="background-color: #f9f9f9; padding: 15px; border-radius: 4px; border-left: 4px solid #000000; color: #444444; line-height: 1.6; white-space: pre-wrap;">${projectInfo.replace(/\n/g, '<br>')}</div>
+            <div style="background-color: #f9f9f9; padding: 15px; border-radius: 4px; border-left: 4px solid #000000; color: #444444; line-height: 1.6; white-space: pre-wrap;">${escapeHtml(projectInfo).replace(/\n/g, '<br>')}</div>
           </div>
           <div style="background-color: #f5f5f5; padding: 15px; text-align: center; color: #888888; font-size: 12px;">
-            This email was sent securely from the House of Avira contact form.
+            Sent via ${BRAND.website} contact form.
           </div>
         </div>
-      `
-    };
-
-    // We will attempt to send it. If auth fails because no .env exists, it'll be caught below.
-    await transporter.sendMail(mailOptions);
+      `,
+    });
 
     return NextResponse.json({ success: true, message: "Email sent successfully!" });
   } catch (error) {
     console.error("Error sending email:", error);
-    // If the user doesn't have EMAIL_USER/EMAIL_PASS configured locally, it will fail here.
-    // We still return success: false so the frontend shows the error state.
-    return NextResponse.json({ success: false, message: "Failed to send email. Ensure EMAIL_USER and EMAIL_PASS are set." }, { status: 500 });
+    return NextResponse.json({ success: false, message: "Failed to send email." }, { status: 500 });
   }
 }

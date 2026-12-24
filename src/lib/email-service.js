@@ -5,17 +5,19 @@ import nodemailer from 'nodemailer';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import {
   buildBillViewModel,
+  escapeHtml,
   renderShippingBillEmailHtml,
 } from '@/lib/shipping-bill';
 
-export function createTransporter() {
-  const user = (process.env.EMAIL_USER || 'houseofaviraorders@gmail.com')
+function stripWrappingQuotes(value) {
+  return String(value || '')
     .trim()
     .replace(/^["']|["']$/g, '');
+}
 
-  let pass = (process.env.EMAIL_PASS || '')
-    .trim()
-    .replace(/^["']|["']$/g, '');
+export function createTransporter() {
+  const user = stripWrappingQuotes(process.env.EMAIL_USER || 'houseofaviraorders@gmail.com');
+  let pass = stripWrappingQuotes(process.env.EMAIL_PASS || '');
 
   // Google App Passwords are 16 letters (often generated as 4 groups of 4 letters with spaces).
   // Normalizing by stripping spaces ensures exact match.
@@ -35,10 +37,65 @@ export function createTransporter() {
 
 export const BRAND = {
   name: 'House of Avira',
-  email: (process.env.EMAIL_USER || 'houseofaviraorders@gmail.com').trim().replace(/^["']|["']$/g, ''),
+  email: stripWrappingQuotes(process.env.EMAIL_USER || 'houseofaviraorders@gmail.com'),
+  resendFrom: stripWrappingQuotes(process.env.RESEND_FROM_EMAIL || ''),
   website: 'https://houseofavira.shop',
+  instagram: 'https://www.instagram.com/houseof_avira/',
+  whatsappCommunity: 'https://chat.whatsapp.com/C4jFjRfkYoEGEJWwzsrZLZ',
   year: new Date().getFullYear(),
 };
+
+/**
+ * Unified email delivery abstraction.
+ * Uses Resend HTTP API automatically when `RESEND_API_KEY` is configured (recommended for production),
+ * and falls back cleanly to Gmail SMTP via Nodemailer otherwise.
+ */
+export async function sendMailMessage({
+  to,
+  subject,
+  html,
+  text,
+  replyTo = BRAND.email,
+  fromName = BRAND.name,
+}) {
+  const resendKey = stripWrappingQuotes(process.env.RESEND_API_KEY);
+  const resendFrom = BRAND.resendFrom || (resendKey ? `orders@houseofavira.shop` : '');
+
+  if (resendKey && resendFrom) {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: `"${fromName}" <${resendFrom}>`,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        html,
+        ...(text ? { text } : {}),
+        ...(replyTo ? { reply_to: replyTo } : {}),
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || data.name || `Resend API error (${res.status})`);
+    }
+    return { success: true, provider: 'resend', messageId: data.id || null };
+  }
+
+  const transporter = createTransporter();
+  const info = await transporter.sendMail({
+    from: `"${fromName}" <${BRAND.email}>`,
+    to,
+    subject,
+    html,
+    ...(text ? { text } : {}),
+    ...(replyTo ? { replyTo } : {}),
+  });
+  return { success: true, provider: 'smtp', messageId: info.messageId };
+}
 
 // ── Shared HTML wrapper ──
 function wrapHtml(content) {
@@ -133,7 +190,18 @@ export function generatePaymentReceivedHtml({
 }
 
 // ── Order Confirmation Email (Customer) ──
-export function generateOrderConfirmationHtml({ customerName, orderId, items = [], payableAmount = 0, shippingAddress = {}, currencySymbol = '₹' }) {
+export function generateOrderConfirmationHtml({
+  customerName,
+  customerEmail = '',
+  orderId,
+  items = [],
+  productTotal = null,
+  discountAmount = 0,
+  couponCode = null,
+  payableAmount = 0,
+  shippingAddress = {},
+  currencySymbol = '₹',
+}) {
   const safeItems = Array.isArray(items) ? items : [];
   const itemsList = safeItems.map(item => {
     let size = item.size || item.selectedSize || '';
@@ -145,37 +213,45 @@ export function generateOrderConfirmationHtml({ customerName, orderId, items = [
         if (!color && parts.slice(2).join('-')) color = parts.slice(2).join('-');
       }
     }
+    const itemName = escapeHtml(item.name || item.title || 'Unknown Item');
+    const rawImg = typeof item.image === 'string' && /^https?:\/\//i.test(item.image.trim())
+      ? optimizeCloudinaryUrl(item.image.trim(), 200)
+      : '';
+    const thumbHtml = rawImg
+      ? `<img src="${escapeHtml(rawImg)}" alt="${itemName}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 6px; border: 1px solid #eeeeee;" />`
+      : `<div style="width: 50px; height: 50px; border-radius: 6px; background-color: #f3f0ec; color: #555555; font-size: 10px; font-weight: 700; letter-spacing: 1px; line-height: 50px; text-align: center; border: 1px solid #e5e5e5;">HOA</div>`;
+
     return `
     <tr>
       <td style="padding: 12px 0; border-bottom: 1px solid #f0f0f0;">
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="width: 60px; vertical-align: top;">
-              <img src="${item.image ? optimizeCloudinaryUrl(item.image, 200) : 'https://via.placeholder.com/60?text=No+Image'}" alt="${item.name || item.title || 'Product Image'}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 4px;" />
+              ${thumbHtml}
             </td>
             <td style="vertical-align: top; padding-left: 12px;">
-              <span style="font-weight: 600; color: #000000; display: block; margin-bottom: 4px;">${item.name || item.title || 'Unknown Item'}</span>
-              ${size ? `<span style="font-size: 12px; color: #555555; display: block;">Size: ${size}</span>` : ''}
-              ${color ? `<span style="font-size: 12px; color: #555555; display: block;">Color: ${color}</span>` : ''}
-              <span style="font-size: 12px; color: #888888; display: block; margin-top: 4px;">Qty: ${item.quantity || 1}</span>
+              <span style="font-weight: 600; color: #000000; display: block; margin-bottom: 4px;">${itemName}</span>
+              ${size ? `<span style="font-size: 12px; color: #555555; display: block;">Size: ${escapeHtml(size)}</span>` : ''}
+              ${color ? `<span style="font-size: 12px; color: #555555; display: block;">Color: ${escapeHtml(color)}</span>` : ''}
+              <span style="font-size: 12px; color: #888888; display: block; margin-top: 4px;">Qty: ${Number(item.quantity) || 1}</span>
             </td>
           </tr>
         </table>
       </td>
-      <td style="text-align: right; padding: 12px 0; border-bottom: 1px solid #f0f0f0; font-weight: 500; vertical-align: top;">
-        ${currencySymbol}${(Number(item.price || 0) * (item.quantity || 1)).toLocaleString()}
+      <td style="text-align: right; padding: 12px 0; border-bottom: 1px solid #f0f0f0; font-weight: 500; vertical-align: top; white-space: nowrap;">
+        ${escapeHtml(currencySymbol)}${(Number(item.price || 0) * (Number(item.quantity) || 1)).toLocaleString('en-IN')}
       </td>
     </tr>
   `;
   }).join('');
 
   const safeAddress = shippingAddress || {};
-  const addrLine1 = safeAddress.addressLine1 || safeAddress.line1 || '';
-  const addrLine2 = safeAddress.addressLine2 || safeAddress.line2 || '';
-  const city = safeAddress.city || '';
-  const state = safeAddress.state || '';
-  const pincode = safeAddress.pincode || safeAddress.postalCode || '';
-  const country = safeAddress.country || 'India';
+  const addrLine1 = escapeHtml(safeAddress.addressLine1 || safeAddress.line1 || '');
+  const addrLine2 = escapeHtml(safeAddress.addressLine2 || safeAddress.line2 || '');
+  const city = escapeHtml(safeAddress.city || '');
+  const state = escapeHtml(safeAddress.state || '');
+  const pincode = escapeHtml(safeAddress.pincode || safeAddress.postalCode || '');
+  const country = escapeHtml(safeAddress.country || 'India');
 
   const addressFormatted = [
     addrLine1,
@@ -184,23 +260,40 @@ export function generateOrderConfirmationHtml({ customerName, orderId, items = [
     country
   ].filter(Boolean).join('<br>') || 'Address on file';
 
+  const trackParams = new URLSearchParams();
+  if (orderId) trackParams.set('orderId', orderId);
+  if (customerEmail) trackParams.set('contact', customerEmail);
+  const trackOrderUrl = `${BRAND.website}/track-order?${trackParams.toString()}`;
+  const accountUrl = `${BRAND.website}/account`;
+  const numericDiscount = Math.max(0, Number(discountAmount) || 0);
+  const numericSubtotal = Number(productTotal) > 0 ? Number(productTotal) : null;
+
   const content = `
     <h2 style="font-size: 22px; font-weight: 500; color: #000000; margin: 0 0 8px 0;">
-      Hi ${customerName || 'Valued Customer'},
+      Hi ${escapeHtml(customerName || 'Valued Customer')},
     </h2>
     <p style="font-size: 14px; color: #666666; line-height: 1.7; margin: 0 0 24px 0;">
-      Thank you for your order! We've received it and are currently processing it.
-      <br><strong>Order ID:</strong> ${orderId}
+      Thank you for your order! We've received your payment and are now processing it.
+      <br><strong>Order ID:</strong> ${escapeHtml(orderId)}
     </p>
 
     <div style="background-color: #fafafa; border-radius: 10px; padding: 20px; margin-bottom: 24px; border: 1px solid #f0f0f0;">
       <h3 style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #888888; margin: 0 0 12px 0;">Order Summary</h3>
       <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
         ${itemsList}
+        ${numericDiscount > 0 && numericSubtotal ? `
+        <tr>
+          <td style="padding: 10px 0 2px 0; color: #666666; font-size: 13px;">Items Subtotal</td>
+          <td style="text-align: right; padding: 10px 0 2px 0; color: #333333; font-size: 13px;">${escapeHtml(currencySymbol)}${numericSubtotal.toLocaleString('en-IN')}</td>
+        </tr>
+        <tr>
+          <td style="padding: 2px 0 4px 0; color: #166534; font-size: 13px;">Discount${couponCode ? ` (${escapeHtml(couponCode)})` : ''}</td>
+          <td style="text-align: right; padding: 2px 0 4px 0; color: #166534; font-size: 13px;">-${escapeHtml(currencySymbol)}${numericDiscount.toLocaleString('en-IN')}</td>
+        </tr>` : ''}
         <tr>
           <td style="padding: 12px 0 0 0; font-weight: 700; color: #000000;">Total Paid (Product Only)</td>
           <td style="text-align: right; padding: 12px 0 0 0; font-weight: 700; font-size: 16px; color: #000000;">
-            ${currencySymbol}${Number(payableAmount || 0).toLocaleString()}
+            ${escapeHtml(currencySymbol)}${Number(payableAmount || 0).toLocaleString('en-IN')}
           </td>
         </tr>
       </table>
@@ -208,13 +301,29 @@ export function generateOrderConfirmationHtml({ customerName, orderId, items = [
 
     <div style="background-color: #f0f7ff; border-radius: 10px; padding: 18px 20px; margin-bottom: 24px; border: 1px solid #dbeafe;">
       <p style="font-size: 13px; color: #1e40af; line-height: 1.6; margin: 0;">
-        <strong>Important:</strong> This payment was for the product only. Once your items are ready to be dispatched from our international warehouse, you will receive a second email with a link to pay the shipping & import costs.
+        <strong>Important:</strong> This payment covers the product only. Once your batch arrives for dispatch, you will receive an itemized Shipping &amp; Import Invoice email with a secure payment link and downloadable bill.
       </p>
     </div>
 
     <h3 style="font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #888888; margin: 0 0 8px 0;">Shipping Address</h3>
-    <p style="font-size: 14px; color: #444444; line-height: 1.5; margin: 0;">
+    <p style="font-size: 14px; color: #444444; line-height: 1.5; margin: 0 0 26px 0;">
       ${addressFormatted}
+    </p>
+
+    <div style="text-align: center; margin: 24px 0 12px 0;">
+      <a href="${escapeHtml(trackOrderUrl)}"
+         style="display: inline-block; background-color: #000000; color: #ffffff; padding: 13px 26px; text-decoration: none; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; border-radius: 999px; margin: 4px;">
+        Track Your Order
+      </a>
+      <a href="${escapeHtml(accountUrl)}"
+         style="display: inline-block; background-color: #ffffff; color: #111111; border: 1px solid #d2d2d7; padding: 12px 24px; text-decoration: none; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; border-radius: 999px; margin: 4px;">
+        View My Orders
+      </a>
+    </div>
+    <p style="text-align: center; font-size: 12px; color: #666666; margin: 12px 0 0 0;">
+      <a href="${escapeHtml(BRAND.whatsappCommunity)}" style="color: #15803d; font-weight: 600; text-decoration: underline;">Join our WhatsApp Updates Channel</a>
+      &nbsp;&bull;&nbsp;
+      <a href="${escapeHtml(BRAND.instagram)}" style="color: #8A001A; font-weight: 600; text-decoration: underline;">@houseof_avira</a>
     </p>
   `;
 
@@ -346,7 +455,6 @@ export async function sendShippingInvoiceEmail({
     throw new Error(`sendShippingInvoiceEmail: No customer email provided for order ${orderId}`);
   }
 
-  const transporter = createTransporter();
   const bill = buildBillViewModel({
     invoice,
     order,
@@ -364,18 +472,15 @@ export async function sendShippingInvoiceEmail({
   const html = renderShippingBillEmailHtml(bill, { mode: 'invoice' });
 
   const billLinkLine = bill.billUrl ? `\nView / Print Official Bill: ${bill.billUrl}` : '';
-  const mailOptions = {
-    from: `"House of Avira" <${BRAND.email}>`,
+  const info = await sendMailMessage({
     to: customerEmail,
     subject: `Shipping & Import Invoice (${bill.invoiceNumber}) — Order ${orderId}`,
     html,
     text: `Hi ${customerName || 'there'},\n\nPlease find your official House of Avira Invoice (${bill.invoiceNumber}) for Order ${orderId}.\nShipping & Import Charges Due: ${currencySymbol || '₹'}${bill.shippingAmount}\nTotal Order Value: ${currencySymbol || '₹'}${bill.grandTotal} (${bill.grandTotalWords})\nDue date: ${bill.dueDate || 'As soon as possible'}\n\nPay Now: ${bill.paymentLinkUrl || BRAND.website}${billLinkLine}\n\nThank you,\nThe House of Avira Team`,
     replyTo: BRAND.email,
-  };
-
-  const info = await transporter.sendMail(mailOptions);
-  console.log(`[email-service] Shipping invoice email sent to ${customerEmail} for ${orderId}: ${info.messageId}`);
-  return { success: true, messageId: info.messageId };
+  });
+  console.log(`[email-service:${info.provider}] Shipping invoice email sent to ${customerEmail} for ${orderId}: ${info.messageId}`);
+  return info;
 }
 
 export async function sendShippingPaymentReceivedEmail({
@@ -392,7 +497,6 @@ export async function sendShippingPaymentReceivedEmail({
     throw new Error(`sendShippingPaymentReceivedEmail: No customer email provided for order ${orderId}`);
   }
 
-  const transporter = createTransporter();
   const bill = buildBillViewModel({
     invoice,
     order,
@@ -408,65 +512,93 @@ export async function sendShippingPaymentReceivedEmail({
   const html = renderShippingBillEmailHtml(bill, { mode: 'receipt' });
 
   const billLinkLine = bill.billUrl ? `\nView / Download Paid Bill: ${bill.billUrl}` : '';
-  const mailOptions = {
-    from: `"House of Avira" <${BRAND.email}>`,
+  const info = await sendMailMessage({
     to: customerEmail,
     subject: `Official Paid Bill & Shipping Receipt (${bill.invoiceNumber}) — Order ${orderId}`,
     html,
-    text: `Hi ${customerName || 'there'},\n\nWe've received your shipping payment of ${currencySymbol || '₹'}${bill.shippingAmount} for Order ${orderId} (Invoice ${bill.invoiceNumber}).\nPayment Status: ${bill.paymentStatusLabel}${bill.razorpayPaymentId ? ` (Ref: ${bill.razorpayPaymentId})` : ''}\nGrand Total: ${currencySymbol || '₹'}${bill.grandTotal} (${bill.grandTotalWords})\n\nYour order is now being prepared for dispatch.${billLinkLine}\n\nThank you for shopping with House of Avira!`,
+    text: `Hi ${customerName || 'there'},\n\nWe've received your shipping payment of ${currencySymbol || '₹'}${bill.shippingAmount} for Order ${orderId} (Invoice ${bill.invoiceNumber}).\nPayment Status: ${bill.paymentStatusLabel}${bill.razorpayPaymentId ? ` (Ref: ${bill.razorpayPaymentId})` : ''}\nGrand Total: ${currencySymbol || '₹'}${bill.grandTotal} (${bill.grandTotalWords})\n\nYour order is now being prepared for dispatch.${billLinkLine}\nTrack Order: ${BRAND.website}/track-order?orderId=${encodeURIComponent(orderId)}&contact=${encodeURIComponent(customerEmail)}\n\nThank you for shopping with House of Avira!`,
     replyTo: BRAND.email,
-  };
-
-  const info = await transporter.sendMail(mailOptions);
-  console.log(`[email-service] Shipping payment received email sent to ${customerEmail} for ${orderId}: ${info.messageId}`);
-  return { success: true, messageId: info.messageId };
+  });
+  console.log(`[email-service:${info.provider}] Shipping payment received email sent to ${customerEmail} for ${orderId}: ${info.messageId}`);
+  return info;
 }
 
-export async function sendOrderConfirmationEmail({ customerEmail, customerName, orderId, items, payableAmount, shippingAddress, currencySymbol }) {
+export async function sendOrderConfirmationEmail({
+  customerEmail,
+  customerName,
+  orderId,
+  items,
+  productTotal = null,
+  discountAmount = 0,
+  couponCode = null,
+  payableAmount,
+  shippingAddress,
+  currencySymbol,
+}) {
   if (!customerEmail) {
     throw new Error(`sendOrderConfirmationEmail: No recipient email provided for order ${orderId}`);
   }
 
-  const transporter = createTransporter();
-  const html = generateOrderConfirmationHtml({ customerName, orderId, items, payableAmount, shippingAddress, currencySymbol });
+  const html = generateOrderConfirmationHtml({
+    customerName,
+    customerEmail,
+    orderId,
+    items,
+    productTotal,
+    discountAmount,
+    couponCode,
+    payableAmount,
+    shippingAddress,
+    currencySymbol,
+  });
 
-  const mailOptions = {
-    from: `"House of Avira" <${BRAND.email}>`,
+  const trackParams = new URLSearchParams();
+  if (orderId) trackParams.set('orderId', orderId);
+  if (customerEmail) trackParams.set('contact', customerEmail);
+  const trackOrderUrl = `${BRAND.website}/track-order?${trackParams.toString()}`;
+
+  const info = await sendMailMessage({
     to: customerEmail,
     subject: `Order Confirmation — ${orderId}`,
     html,
-    text: `Hi ${customerName || 'there'},\n\nThank you for your order!\nOrder ID: ${orderId}\nTotal Paid: ${currencySymbol || '₹'}${payableAmount}\n\nNote: This payment was for the product only. You will receive a second email for shipping costs later.\n\nThank you for shopping with House of Avira!`,
+    text: `Hi ${customerName || 'there'},\n\nThank you for your order!\nOrder ID: ${orderId}\nTotal Paid (Product Only): ${currencySymbol || '₹'}${payableAmount}\n\nNote: This payment covers the product only. You will receive an itemized Shipping & Import Invoice email with a payment link once your batch is ready for dispatch.\n\nTrack Order: ${trackOrderUrl}\nView My Orders: ${BRAND.website}/account\nWhatsApp Community: ${BRAND.whatsappCommunity}\nInstagram: ${BRAND.instagram}\n\nThank you for shopping with House of Avira!`,
     replyTo: BRAND.email,
-  };
-
-  const info = await transporter.sendMail(mailOptions);
-  console.log(`[email-service] Order confirmation email sent to ${customerEmail} for ${orderId}: ${info.messageId}`);
-  return { success: true, messageId: info.messageId };
+  });
+  console.log(`[email-service:${info.provider}] Order confirmation email sent to ${customerEmail} for ${orderId}: ${info.messageId}`);
+  return info;
 }
 
 export async function sendAdminOrderNotificationEmail({ orderId, customerName, customerEmail, customerPhone, items, itemsCount, payableAmount, currencySymbol, shippingAddress }) {
-  const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL || 'houseofavira@gmail.com';
-  const transporter = createTransporter();
+  const adminEmail = stripWrappingQuotes(process.env.ADMIN_NOTIFICATION_EMAIL || 'houseofavira@gmail.com');
   const html = generateAdminNotificationHtml({ orderId, customerName, customerEmail, items, itemsCount, payableAmount, currencySymbol, shippingAddress, customerPhone });
 
-  const mailOptions = {
-    from: `"House of Avira" <${BRAND.email}>`,
+  const info = await sendMailMessage({
     to: adminEmail,
     subject: `New Order Received — ${orderId}`,
     html,
-    text: `New order ${orderId} received from ${customerName || 'Customer'} (${customerEmail || 'No email'}). Phone: ${customerPhone || (shippingAddress && shippingAddress.phone) || 'N/A'}. Items: ${itemsCount || (items?.length || 1)}. Amount: ${currencySymbol || '₹'}${payableAmount}.`
-  };
-
-  const info = await transporter.sendMail(mailOptions);
-  console.log(`[email-service] Admin notification email sent to ${adminEmail} for ${orderId}: ${info.messageId}`);
-  return { success: true, messageId: info.messageId };
+    text: `New order ${orderId} received from ${customerName || 'Customer'} (${customerEmail || 'No email'}). Phone: ${customerPhone || (shippingAddress && shippingAddress.phone) || 'N/A'}. Items: ${itemsCount || (items?.length || 1)}. Amount: ${currencySymbol || '₹'}${payableAmount}.\nDashboard: ${BRAND.website}/admin`,
+  });
+  console.log(`[email-service:${info.provider}] Admin notification email sent to ${adminEmail} for ${orderId}: ${info.messageId}`);
+  return info;
 }
 
 // ── Email Config Diagnostic ──
 export async function verifyEmailConfig() {
   try {
-    const user = (process.env.EMAIL_USER || 'houseofaviraorders@gmail.com').trim().replace(/^["']|["']$/g, '');
-    let pass = (process.env.EMAIL_PASS || '').trim().replace(/^["']|["']$/g, '');
+    const resendKey = stripWrappingQuotes(process.env.RESEND_API_KEY);
+    const resendFrom = BRAND.resendFrom || 'orders@houseofavira.shop';
+    if (resendKey) {
+      return {
+        success: true,
+        configured: true,
+        provider: 'resend',
+        user: resendFrom,
+        message: 'Resend API configured as primary transactional email provider.',
+      };
+    }
+
+    const user = BRAND.email;
+    let pass = stripWrappingQuotes(process.env.EMAIL_PASS || '');
     const cleanPass = pass.replace(/\s+/g, '');
     if (cleanPass.length === 16) {
       pass = cleanPass;
@@ -476,8 +608,9 @@ export async function verifyEmailConfig() {
       return {
         success: false,
         configured: false,
+        provider: 'smtp',
         user: user || null,
-        error: 'EMAIL_USER or EMAIL_PASS environment variable is missing.'
+        error: 'EMAIL_USER or EMAIL_PASS (or RESEND_API_KEY) environment variable is missing.'
       };
     }
 
@@ -486,13 +619,15 @@ export async function verifyEmailConfig() {
     return {
       success: true,
       configured: true,
+      provider: 'smtp',
       user,
-      message: 'SMTP connection verified successfully.'
+      message: 'Gmail SMTP connection verified successfully.'
     };
   } catch (err) {
     return {
       success: false,
       configured: true,
+      provider: 'smtp',
       code: err.code || 'UNKNOWN',
       error: err.message
     };

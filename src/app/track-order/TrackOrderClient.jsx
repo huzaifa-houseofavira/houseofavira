@@ -2,32 +2,73 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 
-const STATUS_STEPS = ['Order Confirmed', 'International Shipping'];
+const STATUS_STEPS = ['Order Confirmed', 'In Batch & Weighted', 'Shipping Invoiced', 'Shipping Paid'];
 const STATUS_CONFIG = {
-  Pending:   { color: '#B45309', bg: '#FEF3C7', icon: '⏳' },
-  Placed:    { color: '#B45309', bg: '#FEF3C7', icon: '⏳' },
-  Confirmed: { color: '#047857', bg: '#D1FAE5', icon: '✓' },
-  Processing:{ color: '#1D4ED8', bg: '#DBEAFE', icon: '⚙️' },
-  Shipped:   { color: '#1D4ED8', bg: '#DBEAFE', icon: '🚚' },
-  Delivered: { color: '#065F46', bg: '#A7F3D0', icon: '📦' },
-  Cancelled: { color: '#DC2626', bg: '#FEE2E2', icon: '✕' },
+  Pending:           { color: '#B45309', bg: '#FEF3C7', icon: '⏳' },
+  PLACED:            { color: '#B45309', bg: '#FEF3C7', icon: '⏳' },
+  PRODUCT_PAID:      { color: '#047857', bg: '#D1FAE5', icon: '✓' },
+  WEIGHT_ENTERED:    { color: '#1D4ED8', bg: '#DBEAFE', icon: '⚖️' },
+  IN_BATCH:          { color: '#4338CA', bg: '#E0E7FF', icon: '📦' },
+  SHIPPING_INVOICED: { color: '#C2410C', bg: '#FFEDD5', icon: '🧾' },
+  SHIPPING_PAID:     { color: '#047857', bg: '#D1FAE5', icon: '✓' },
+  PROCESSING:        { color: '#6D28D9', bg: '#EDE9FE', icon: '⚙️' },
+  SHIPPED:           { color: '#0E7490', bg: '#CFFAFE', icon: '🚚' },
+  DELIVERED:         { color: '#065F46', bg: '#A7F3D0', icon: '🏠' },
+  CANCELLED:         { color: '#DC2626', bg: '#FEE2E2', icon: '✕' },
 };
+
+async function requestTrackedOrder(targetOrderId, targetContact) {
+  const res = await fetch('/api/track-order', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      orderId: targetOrderId.trim(),
+      contact: targetContact.trim(),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Something went wrong. Please try again.');
+  }
+  return data.order;
+}
 
 export default function TrackOrderClient() {
   const searchParams = useSearchParams();
-  const [orderId, setOrderId] = useState(searchParams?.get('orderId') || '');
-  const [contact, setContact] = useState(searchParams?.get('contact') || '');
-  const [loading, setLoading] = useState(false);
+  const initialOrderId = searchParams?.get('orderId') || '';
+  const initialContact = searchParams?.get('contact') || '';
+
+  const [orderId, setOrderId] = useState(initialOrderId);
+  const [contact, setContact] = useState(initialContact);
+  const [loading, setLoading] = useState(Boolean(initialOrderId && initialContact));
   const [error, setError] = useState('');
   const [order, setOrder] = useState(null);
   const [searched, setSearched] = useState(false);
   const [cachedOrder, setCachedOrder] = useState(null);
 
   useEffect(() => {
-    if (searchParams?.get('orderId') && searchParams?.get('contact')) {
-      handleTrack(new Event('submit'));
-    }
-  }, []);
+    if (!initialOrderId || !initialContact) return;
+    let active = true;
+    requestTrackedOrder(initialOrderId, initialContact)
+      .then((tracked) => {
+        if (!active) return;
+        setOrder(tracked);
+        setCachedOrder(tracked);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err.message || 'Something went wrong. Please try again later.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialOrderId, initialContact]);
 
   const handleTrack = async (e) => {
     if (e) e.preventDefault();
@@ -47,26 +88,12 @@ export default function TrackOrderClient() {
     }
     setLoading(true);
     try {
-      const res = await fetch('/api/track-order', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          orderId: orderId.trim(),
-          contact: contact.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Something went wrong. Please try again.');
-        return;
-      }
-      setOrder(data.order);
-      setCachedOrder(data.order);
+      const tracked = await requestTrackedOrder(orderId, contact);
+      setOrder(tracked);
+      setCachedOrder(tracked);
     } catch (err) {
       console.error('Track order error:', err);
-      setError('Something went wrong. Please try again later.');
+      setError(err.message || 'Something went wrong. Please try again later.');
     } finally {
       setLoading(false);
       setSearched(false);
@@ -75,10 +102,14 @@ export default function TrackOrderClient() {
 
   const getStepIndex = (orderData) => {
     if (!orderData) return 0;
-    
-    // 0 = Order Confirmed, 1 = International Shipping
-    // Tick "International Shipping" only when weight is entered or beyond
-    if (orderData.weightStatus === 'ENTERED' || orderData.estimatedOrderWeight > 0) {
+    const st = String(orderData.status || '').toUpperCase();
+    if (['SHIPPING_PAID', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(st) || orderData.shippingPaymentStatus === 'PAID') {
+      return 3;
+    }
+    if (st === 'SHIPPING_INVOICED' || orderData.shippingInvoiceId) {
+      return 2;
+    }
+    if (['WEIGHT_ENTERED', 'IN_BATCH'].includes(st) || orderData.weightStatus === 'ENTERED' || orderData.estimatedOrderWeight > 0) {
       return 1;
     }
     return 0;
@@ -90,9 +121,9 @@ export default function TrackOrderClient() {
     return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
-  // Convert generic status to track-order steps where possible
-  const displayStatus = order ? (order.status.charAt(0).toUpperCase() + order.status.slice(1).toLowerCase()) : '';
-  const configStatus = STATUS_CONFIG[displayStatus] || STATUS_CONFIG['Pending'];
+  const rawStatusKey = order ? String(order.status || '').toUpperCase() : '';
+  const displayStatus = order ? (order.statusLabel || rawStatusKey.replace(/_/g, ' ')) : '';
+  const configStatus = STATUS_CONFIG[rawStatusKey] || STATUS_CONFIG.Pending;
 
   return (
     <>
@@ -257,11 +288,50 @@ export default function TrackOrderClient() {
                     </div>
                     <div className="trk-detail-row">
                       <span className="trk-detail-key">Shipping</span>
-                      <span className="trk-detail-val">{order.shippingFee === 0 ? 'FREE' : `₹${order.shippingFee}`}</span>
+                      <span className="trk-detail-val">
+                        {order.shippingFee > 0 ? (
+                          <>
+                            ₹{order.shippingFee.toLocaleString('en-IN')}{' '}
+                            {order.shippingPaymentStatus === 'PAID' ? '(Paid)' : '(Due)'}
+                          </>
+                        ) : (
+                          'Billed after batch dispatch'
+                        )}
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
+              {order.shippingInvoiceId && (
+                <div className="trk-help" style={{ marginBottom: '20px', background: '#FFFFFF', border: '2px solid #0A0A0A', color: '#0A0A0A' }}>
+                  <span>
+                    {order.shippingPaymentStatus === 'PAID'
+                      ? 'Your official shipping & import bill is paid and ready to download.'
+                      : 'Your shipping & import invoice is ready.'}
+                  </span>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    {order.shippingPaymentStatus !== 'PAID' && order.shippingPaymentLink && (
+                      <a
+                        href={order.shippingPaymentLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="trk-help-btn"
+                        style={{ background: '#8A001A', color: '#FFFFFF' }}
+                      >
+                        PAY SHIPPING NOW →
+                      </a>
+                    )}
+                    <a
+                      href={`/invoice/${order.shippingInvoiceId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="trk-help-btn"
+                    >
+                      VIEW / PRINT BILL →
+                    </a>
+                  </div>
+                </div>
+              )}
               {/* Items */}
               <div className="trk-items-card">
                 <div className="trk-detail-head">ITEMS ORDERED</div>

@@ -1,8 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
-import { getRazorpayClient } from '@/lib/confirm-shipping-payment';
+import {
+  getRazorpayClient,
+  syncPendingShippingInvoices,
+} from '@/lib/confirm-shipping-payment';
 import { syncPendingOrdersWithRazorpay } from '@/lib/confirm-order-payment';
-import { isOrderProductPaid } from '@/lib/shipping-constants';
+import {
+  isOrderProductPaid,
+  ORDER_STATUS,
+  SHIPPING_PAYMENT_STATUS,
+} from '@/lib/shipping-constants';
 
 export async function GET(request) {
   try {
@@ -26,23 +33,75 @@ export async function GET(request) {
       });
     });
 
-    // Automatically reconcile any unconfirmed orders for this customer against Razorpay
-    // so /account never falsely displays "PAYMENT PENDING" after a captured payment.
-    const hasPending = orders.some((o) => !isOrderProductPaid(o));
-    if (hasPending) {
+    const razorpay = getRazorpayClient();
+
+    // 1. Automatically reconcile any unconfirmed product payments for this customer against Razorpay
+    const hasPendingProduct = orders.some((o) => !isOrderProductPaid(o));
+    if (hasPendingProduct && razorpay) {
       try {
-        const razorpay = getRazorpayClient();
-        if (razorpay) {
-          const syncRes = await syncPendingOrdersWithRazorpay({
-            adminDb,
-            razorpay,
-            orders,
-            sendEmail: true,
-          });
-          orders = syncRes.orders;
-        }
+        const syncRes = await syncPendingOrdersWithRazorpay({
+          adminDb,
+          razorpay,
+          orders,
+          sendEmail: true,
+        });
+        orders = syncRes.orders;
       } catch (syncErr) {
         console.warn('User order Razorpay sync skipped:', syncErr.message);
+      }
+    }
+
+    // 2. Also self-heal any invoiced shipping payment completed on Razorpay (e.g. UPI redirect aborted)
+    const pendingShippingInvoiceIds = orders
+      .filter(
+        (o) =>
+          o.shipping_invoice_id &&
+          o.shipping_payment_status !== SHIPPING_PAYMENT_STATUS.PAID &&
+          o.order_status !== ORDER_STATUS.CANCELLED
+      )
+      .map((o) => o.shipping_invoice_id);
+
+    if (pendingShippingInvoiceIds.length > 0 && razorpay) {
+      try {
+        const uniqueInvIds = [...new Set(pendingShippingInvoiceIds)].slice(0, 10);
+        const invSnaps = await adminDb.getAll(
+          ...uniqueInvIds.map((id) => adminDb.collection('shipping_invoices').doc(id))
+        );
+        const pendingInvoices = invSnaps
+          .filter((s) => s.exists)
+          .map((s) => ({ id: s.id, ...s.data() }));
+
+        if (pendingInvoices.length > 0) {
+          const shipSync = await syncPendingShippingInvoices({
+            adminDb,
+            razorpay,
+            invoices: pendingInvoices,
+            sendEmail: true,
+          });
+          if (shipSync.syncedCount > 0) {
+            const updatedInvMap = new Map(shipSync.invoices.map((i) => [i.id, i]));
+            orders = orders.map((o) => {
+              const updatedInv = o.shipping_invoice_id
+                ? updatedInvMap.get(o.shipping_invoice_id)
+                : null;
+              if (updatedInv && updatedInv.payment_status === 'PAID') {
+                return {
+                  ...o,
+                  order_status:
+                    ['PROCESSING', 'SHIPPED', 'DELIVERED'].includes(o.order_status)
+                      ? o.order_status
+                      : ORDER_STATUS.SHIPPING_PAID,
+                  shipping_payment_status: SHIPPING_PAYMENT_STATUS.PAID,
+                  shipping_paid_amount: updatedInv.amount_paid || o.shipping_amount_due,
+                  shipping_paid_at: updatedInv.paid_at || o.shipping_paid_at,
+                };
+              }
+              return o;
+            });
+          }
+        }
+      } catch (shipSyncErr) {
+        console.warn('User shipping invoice sync skipped:', shipSyncErr.message);
       }
     }
 

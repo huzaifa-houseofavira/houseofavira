@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sanitizeString, sanitizeEmail, sanitizeHtml } from '@/lib/sanitize';
-import { BRAND, createTransporter } from '@/lib/email-service';
+import { BRAND, sendMailMessage } from '@/lib/email-service';
+import { escapeHtml } from '@/lib/shipping-bill';
 
 export async function POST(request) {
   try {
@@ -9,17 +10,18 @@ export async function POST(request) {
     const name = sanitizeHtml(sanitizeString(rawBody.name, 100));
     const subject = sanitizeString(rawBody.subject, 200);
     const message = sanitizeHtml(sanitizeString(rawBody.message, 5000));
-    const link = sanitizeString(rawBody.link, 500);
+    const rawLink = sanitizeString(rawBody.link, 500).trim();
+    const link = rawLink
+      ? (/^https?:\/\//i.test(rawLink) ? rawLink : `https://${rawLink}`)
+      : '';
 
     if (!email || !subject || !message) {
       return NextResponse.json({ error: 'Missing required fields or invalid email' }, { status: 400 });
     }
 
-    const transporter = createTransporter();
-
     const ctaHtml = link ? `
       <div style="text-align: center; margin-top: 30px; margin-bottom: 20px;">
-        <a href="${link}" 
+        <a href="${escapeHtml(link)}" 
            style="display: inline-block; background-color: #000000; color: #ffffff; padding: 14px 28px; text-decoration: none; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; border-radius: 4px;">
           View Catalogue
         </a>
@@ -29,8 +31,7 @@ export async function POST(request) {
     // Convert newlines in message to <br> tags
     const formattedMessage = message.replace(/\n/g, '<br>');
 
-    const mailOptions = {
-      from: `"House of Avira" <${BRAND.email}>`,
+    await sendMailMessage({
       to: email,
       subject: subject,
       html: `
@@ -69,16 +70,16 @@ export async function POST(request) {
           </div>
           
           <div style="max-width: 500px; margin: 20px auto 0; text-align: center; color: #999999; font-size: 11px;">
-            © ${new Date().getFullYear()} House of Avira. All rights reserved.<br>
-            You are receiving this because you are registered on our site.
+            © ${BRAND.year} House of Avira. All rights reserved.<br>
+            <a href="${BRAND.instagram}" style="color: #8A001A; text-decoration: none;">@houseof_avira</a> &bull;
+            <a href="${BRAND.website}" style="color: #666666; text-decoration: none;">houseofavira.shop</a>
           </div>
         </body>
         </html>
       `,
+      text: `HOUSE OF AVIRA\n\nHi ${rawBody.name || 'there'},\n\n${rawBody.message || ''}${link ? `\n\n${link}` : ''}\n\nThank you,\nThe House of Avira Team`,
       replyTo: BRAND.email,
-    };
-
-    await transporter.sendMail(mailOptions);
+    });
 
     return NextResponse.json({ success: true, message: 'Email sent successfully' }, { status: 200 });
   } catch (error) {

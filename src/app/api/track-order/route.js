@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
 import { sanitizeString } from '@/lib/sanitize';
-import { ORDER_STATUS, PRODUCT_PAYMENT_STATUS } from '@/lib/shipping-constants';
+import {
+  ORDER_STATUS,
+  ORDER_STATUS_LABELS,
+  PRODUCT_PAYMENT_STATUS,
+  SHIPPING_PAYMENT_STATUS,
+} from '@/lib/shipping-constants';
 
 export async function POST(request) {
   try {
@@ -28,7 +33,7 @@ export async function POST(request) {
       
       possibleIds = [
         `${prefix}-${paddedNum}`, // e.g. HOR-031
-        `${prefix}${paddedNum}`,  // e.g. HOR031
+        `${prefix}${paddedNum}`,  // e.g. HOA031
         `${prefix}-${num}`,       // e.g. HOR-31
         `${prefix}${num}`,        // e.g. HOR31
         cleanId
@@ -64,10 +69,16 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Contact information does not match the order records.' }, { status: 403 });
     }
 
+    const resolvedShippingFee =
+      Number(data.shipping_paid_amount) > 0
+        ? Number(data.shipping_paid_amount)
+        : Number(data.shipping_amount_due ?? data.shipping_due_amount ?? data.shipping_cost ?? 0) || null;
+
     // Map to tracking page schema
     const orderData = {
       orderId: orderDoc.id,
       status: data.order_status || 'Pending',
+      statusLabel: ORDER_STATUS_LABELS[data.order_status] || data.order_status || 'Pending',
       createdAt: data.created_at,
       customerInfo: {
         name: data.customer_name,
@@ -80,8 +91,13 @@ export async function POST(request) {
         state: data.shipping_address?.state || '',
         pincode: data.shipping_address?.zip || data.shipping_address?.postal_code || data.shipping_address?.pincode || '',
       },
-      paymentMethod: data.payment_method || 'Online',
-      shippingFee: data.shipping_cost || 0,
+      paymentMethod: data.payment_details?.method
+        ? `Online (${String(data.payment_details.method).toUpperCase()})`
+        : data.payment_method || 'Razorpay',
+      shippingFee: resolvedShippingFee,
+      shippingPaymentStatus: data.shipping_payment_status || SHIPPING_PAYMENT_STATUS.NOT_APPLICABLE,
+      shippingInvoiceId: data.shipping_invoice_id || null,
+      shippingPaymentLink: data.shipping_payment_link || null,
       weightStatus: data.weight_status || 'PENDING',
       estimatedOrderWeight: data.estimated_order_weight || 0,
       finalTotal: data.payable_amount || data.total_amount,

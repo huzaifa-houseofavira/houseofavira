@@ -511,10 +511,10 @@ export async function syncPendingOrdersWithRazorpay({
         if (matchedPayment.order_id) claimedRzpOrderIds.add(matchedPayment.order_id);
 
         if (
-          confirmRes.status === 'CONFIRMED' &&
           sendEmail &&
           confirmRes.orderData?.customer_email &&
-          confirmRes.orderData?.confirmation_email_sent !== true
+          ((confirmRes.status === 'CONFIRMED' && confirmRes.orderData?.confirmation_email_sent !== true) ||
+            confirmRes.orderData?.confirmation_email_sent === false)
         ) {
           await sendConfirmationEmailsForOrder(
             adminDb,
@@ -559,28 +559,38 @@ export async function sendConfirmationEmailsForOrder(adminDb, orderId, orderData
       customerName: orderData.customer_name,
       orderId,
       items: orderData.items,
+      productTotal: orderData.product_total,
+      discountAmount: orderData.discount_amount,
+      couponCode: orderData.coupon_code,
       payableAmount: orderData.payable_amount,
       shippingAddress: orderData.shipping_address,
       currencySymbol,
     });
 
-    await sendAdminOrderNotificationEmail({
-      orderId,
-      customerName: orderData.customer_name,
-      customerEmail: orderData.customer_email,
-      customerPhone:
-        orderData.customer_phone ||
-        (orderData.shipping_address && orderData.shipping_address.phone),
-      items: orderData.items,
-      itemsCount: orderData.items_count,
-      payableAmount: orderData.payable_amount,
-      currencySymbol,
-      shippingAddress: orderData.shipping_address,
-    });
+    let adminEmailSent = false;
+    try {
+      await sendAdminOrderNotificationEmail({
+        orderId,
+        customerName: orderData.customer_name,
+        customerEmail: orderData.customer_email,
+        customerPhone:
+          orderData.customer_phone ||
+          (orderData.shipping_address && orderData.shipping_address.phone),
+        items: orderData.items,
+        itemsCount: orderData.items_count,
+        payableAmount: orderData.payable_amount,
+        currencySymbol,
+        shippingAddress: orderData.shipping_address,
+      });
+      adminEmailSent = true;
+    } catch (adminErr) {
+      console.warn(`Admin notification email failed for ${orderId}:`, adminErr.message);
+    }
 
     await orderRef.update({
       confirmation_email_sent: true,
       confirmation_email_sent_at: new Date().toISOString(),
+      admin_email_sent: adminEmailSent,
     });
   } catch (emailErr) {
     console.error(`Failed to send order emails for ${orderId}:`, emailErr);

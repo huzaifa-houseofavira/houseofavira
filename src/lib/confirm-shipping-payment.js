@@ -376,6 +376,7 @@ export async function syncPendingShippingInvoices({
   razorpay,
   invoices = [],
   limit = 0,
+  sendEmail = false,
 }) {
   if (!adminDb || !Array.isArray(invoices) || invoices.length === 0) {
     return { syncedCount: 0, invoices };
@@ -488,8 +489,8 @@ export async function syncPendingShippingInvoices({
               amountPaid: paidAmount ?? linkedOrder?.shipping_paid_amount ?? inv.amount_due,
               razorpayPaymentId,
               manual: !paidViaRazorpay && paidOnOrder,
-              // Don't send unexpected historical emails during background admin table sync
-              sendEmail: false,
+              // Bulk admin table sync keeps sendEmail=false; single-customer self-healing enables sendEmail
+              sendEmail,
             });
 
             if (confirmRes.status === 'CONFIRMED' || confirmRes.status === 'ALREADY_PAID') {

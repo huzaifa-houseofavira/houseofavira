@@ -17,7 +17,7 @@ function resolveBaseUrl(request) {
   }
   const forwardedHost = request?.headers?.get('x-forwarded-host');
   const host = forwardedHost || request?.headers?.get('host');
-  if (host && !host.includes('houseofavira.com')) {
+  if (host && !host.includes('houseofavira.com') && !host.endsWith('.vercel.app')) {
     const proto = host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https';
     return `${proto}://${host}`;
   }
@@ -130,11 +130,16 @@ export async function POST(request, { params }) {
       // Generate Razorpay Payment Link
       let paymentLinkId = null;
       let paymentLinkUrl = null;
+      const customerEmail = orderData.customer_email || allocation.customer_email || '';
+      const customerName = orderData.customer_name || allocation.customer_name || 'Customer';
       try {
-        const amountInPaise = Math.round(allocation.rounded_shipping_amount * 100);
+        const amountInPaise = Math.round(Number(allocation.rounded_shipping_amount) * 100);
+        if (!Number.isFinite(amountInPaise) || amountInPaise < 100) {
+          throw new Error(`Invalid invoice amount (${allocation.rounded_shipping_amount}) for order ${allocation.order_id}`);
+        }
         const customerPayload = {
-          name: allocation.customer_name || 'Customer',
-          email: allocation.customer_email || '',
+          name: customerName,
+          email: customerEmail,
         };
         if (resolvedPhone && String(resolvedPhone).replace(/\D/g, '').length >= 10) {
           customerPayload.contact = String(resolvedPhone).trim();
@@ -144,13 +149,20 @@ export async function POST(request, { params }) {
           currency: currency.code,
           accept_partial: false,
           reference_id: invoiceNumber,
-          description: `Shipping Payment for Order ${allocation.order_id}`,
+          description: `Shipping & Import Payment for Order ${allocation.order_id}`,
           customer: customerPayload,
+          // Keep notify.email false on DRAFT creation; official itemized House of Avira Bill emails are sent when admin dispatches invoices
           notify: {
-            email: true,
+            email: false,
             sms: false,
           },
-          reminder_enable: true,
+          reminder_enable: false,
+          notes: {
+            order_id: allocation.order_id,
+            batch_id: batchId,
+            invoice_id: invoiceRef.id,
+            invoice_number: invoiceNumber,
+          },
           callback_url: `${resolveBaseUrl(request)}/shipping-success?invoice_id=${invoiceRef.id}`,
           callback_method: 'get',
         });
@@ -168,9 +180,9 @@ export async function POST(request, { params }) {
         batch_name: batchData.batch_name || batchId,
         payment_link_id: paymentLinkId,
         payment_link_url: paymentLinkUrl,
-        customer_id: allocation.customer_id || null,
-        customer_name: allocation.customer_name || null,
-        customer_email: allocation.customer_email || null,
+        customer_id: orderData.customer_id || allocation.customer_id || null,
+        customer_name: customerName,
+        customer_email: customerEmail || null,
         customer_phone: resolvedPhone,
         amount_due: allocation.rounded_shipping_amount,
         amount_paid: 0,

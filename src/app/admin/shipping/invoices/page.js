@@ -44,6 +44,7 @@ function InvoicesContent() {
   const [filterStatus, setFilterStatus] = useState('ALL');
 
   const [actionLoading, setActionLoading] = useState(false);
+  const [bulkSendingProgress, setBulkSendingProgress] = useState(null);
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, type: null, data: null });
   const [verifyModalInvoice, setVerifyModalInvoice] = useState(null);
 
@@ -158,6 +159,49 @@ function InvoicesContent() {
     }
   };
 
+  const handleBulkSendDrafts = async () => {
+    const draftInvoices = invoices.filter(
+      (inv) =>
+        inv.invoice_status === 'DRAFT' &&
+        !isInvoicePaid(inv) &&
+        inv.customer_email
+    );
+    if (draftInvoices.length === 0) return;
+
+    setConfirmModal({ isOpen: false });
+    setActionLoading(true);
+    let sent = 0;
+    let failed = 0;
+
+    for (let i = 0; i < draftInvoices.length; i++) {
+      setBulkSendingProgress({ current: i + 1, total: draftInvoices.length });
+      try {
+        const res = await fetch(`/api/shipping/invoices/${draftInvoices[i].id}/send`, {
+          method: 'POST',
+        });
+        if (res.ok) {
+          sent++;
+        } else {
+          failed++;
+        }
+      } catch {
+        failed++;
+      }
+      if (i < draftInvoices.length - 1) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+
+    setBulkSendingProgress(null);
+    setActionLoading(false);
+    await fetchInvoices({ sync: false });
+    setSyncNotice(
+      failed > 0
+        ? `Sent ${sent} official bill email${sent === 1 ? '' : 's'} (${failed} failed).`
+        : `Sent all ${sent} official bill email${sent === 1 ? '' : 's'} successfully.`
+    );
+  };
+
   const tabCounts = useMemo(() => {
     let draft = 0;
     let unpaid = 0;
@@ -219,6 +263,9 @@ function InvoicesContent() {
     if (cleaned.startsWith('910') && cleaned.length === 13) {
       return '91' + cleaned.substring(3);
     }
+    if (cleaned.length === 10) {
+      return '91' + cleaned;
+    }
     return cleaned;
   };
 
@@ -268,6 +315,26 @@ function InvoicesContent() {
         </div>
 
         <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+          {tabCounts.DRAFT > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmModal({ type: 'SEND_ALL_DRAFTS', isOpen: true })}
+              disabled={actionLoading || Boolean(bulkSendingProgress)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#0071e3] text-white rounded-lg text-[10px] font-bold uppercase tracking-widest hover:bg-[#0077ed] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {bulkSendingProgress ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Sending {bulkSendingProgress.current}/{bulkSendingProgress.total}...
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  Send All Draft Bills ({tabCounts.DRAFT})
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={handleManualSync}
@@ -502,6 +569,16 @@ function InvoicesContent() {
         title="Confirm Payment"
         message={`Are you sure you want to mark invoice ${confirmModal.data?.invoice_number} as PAID? This will also update the linked order to SHIPPING_PAID and send a payment confirmation email.`}
         confirmText="Confirm Payment"
+        loading={actionLoading}
+      />
+
+      <ConfirmModal
+        isOpen={confirmModal.isOpen && confirmModal.type === 'SEND_ALL_DRAFTS'}
+        onClose={() => setConfirmModal({ isOpen: false })}
+        onConfirm={handleBulkSendDrafts}
+        title="Send All Draft Official Bills"
+        message={`This will email the official House of Avira itemized shipping bill and payment link to all ${tabCounts.DRAFT} DRAFT invoice customer(s). Proceed?`}
+        confirmText={`Send ${tabCounts.DRAFT} Bill Emails`}
         loading={actionLoading}
       />
 

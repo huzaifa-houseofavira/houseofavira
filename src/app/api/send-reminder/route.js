@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sanitizeString, sanitizeEmail, sanitizeHtml } from '@/lib/sanitize';
-import { BRAND, createTransporter } from '@/lib/email-service';
+import { BRAND, sendMailMessage } from '@/lib/email-service';
 
 export async function POST(request) {
   try {
@@ -14,10 +14,7 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const transporter = createTransporter();
-
-    const mailOptions = {
-      from: `"House of Avira" <${BRAND.email}>`,
+    await sendMailMessage({
       to: email,
       subject: 'You left something behind...',
       html: `
@@ -44,7 +41,7 @@ export async function POST(request) {
               Our pieces are highly curated and often sell out fast. 
             </p>
             
-            <a href="https://houseofavira.shop/checkout" 
+            <a href="${BRAND.website}/checkout" 
                style="display: inline-block; background-color: #000000; color: #ffffff; padding: 14px 28px; text-decoration: none; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; border-radius: 4px; margin-bottom: 30px;">
               Return to Your Cart
             </a>
@@ -58,17 +55,16 @@ export async function POST(request) {
           </div>
           
           <div style="max-width: 500px; margin: 20px auto 0; text-align: center; color: #999999; font-size: 11px;">
-            © ${new Date().getFullYear()} House of Avira. All rights reserved.<br>
-            You are receiving this because you visited our site.
+            © ${BRAND.year} House of Avira. All rights reserved.<br>
+            <a href="${BRAND.instagram}" style="color: #8A001A; text-decoration: none;">@houseof_avira</a> &bull;
+            <a href="${BRAND.website}" style="color: #666666; text-decoration: none;">houseofavira.shop</a>
           </div>
         </body>
         </html>
       `,
-      text: `HOUSE OF AVIRA\n\nHi ${name},\n\nWe noticed you were browsing our collections and left ${itemCount} item(s) waiting in your cart. Our pieces are highly curated and often sell out fast.\n\nReturn to your cart to complete your order here: https://houseofavira.shop/checkout\n\nIf you have any questions or need styling advice, simply reply to this email. We're here to help.\n\nStay inspired,\nThe House of Avira Team\n\n© ${new Date().getFullYear()} House of Avira. All rights reserved.`,
+      text: `HOUSE OF AVIRA\n\nHi ${name},\n\nWe noticed you were browsing our collections and left ${itemCount} item(s) waiting in your cart. Our pieces are highly curated and often sell out fast.\n\nReturn to your cart to complete your order here: ${BRAND.website}/checkout\n\nIf you have any questions or need styling advice, simply reply to this email. We're here to help.\n\nStay inspired,\nThe House of Avira Team\n\n© ${BRAND.year} House of Avira. All rights reserved.`,
       replyTo: BRAND.email,
-    };
-
-    await transporter.sendMail(mailOptions);
+    });
 
     return NextResponse.json({ success: true, message: 'Email sent successfully' }, { status: 200 });
   } catch (error) {
