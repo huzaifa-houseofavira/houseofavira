@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useQuickAddStore } from '@/store/quickAddStore';
 import { useCartStore } from '@/store/cartStore';
 import { useRouter } from 'next/navigation';
@@ -8,38 +8,51 @@ import { X, Ruler, ShoppingCart } from 'lucide-react';
 import PriceDisplay from '@/components/PriceDisplay';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
+function resolveInitialColor(product, preselectedColor) {
+  if (!product?.swatches?.length) return null;
+  if (preselectedColor) {
+    const preColor = typeof preselectedColor === 'string'
+      ? product.swatches.find(s => s.color === preselectedColor)
+      : null;
+    return preColor || preselectedColor;
+  }
+  return product.swatches.find(s => s.active) || product.swatches[0];
+}
+
 export default function ProductOptionsModal() {
-  const router = useRouter();
   const { isOpen, product, closeQuickAdd, preselectedColor, preselectedSize, preselectedVariant } = useQuickAddStore();
+
+  if (!isOpen || !product) return null;
+
+  const sessionKey = `${product.id || ''}:${preselectedColor?.color || preselectedColor || ''}:${preselectedSize || ''}:${preselectedVariant?.name || ''}`;
+  return (
+    <ProductOptionsModalContent
+      key={sessionKey}
+      product={product}
+      closeQuickAdd={closeQuickAdd}
+      preselectedColor={preselectedColor}
+      preselectedSize={preselectedSize}
+      preselectedVariant={preselectedVariant}
+    />
+  );
+}
+
+function ProductOptionsModalContent({
+  product,
+  closeQuickAdd,
+  preselectedColor,
+  preselectedSize,
+  preselectedVariant,
+}) {
+  const router = useRouter();
   const { addToCart } = useCartStore();
 
-  const [selectedColor, setSelectedColor] = useState(null);
-  const [selectedSize, setSelectedSize] = useState(null);
-  const [selectedVariant, setSelectedVariant] = useState(null);
+  const [selectedColor, setSelectedColor] = useState(() => resolveInitialColor(product, preselectedColor));
+  const [selectedSize, setSelectedSize] = useState(() => preselectedSize || null);
+  const [selectedVariant, setSelectedVariant] = useState(() => preselectedVariant || null);
   const [quantity, setQuantity] = useState(1);
   const [isAdding, setIsAdding] = useState(false);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
-
-  useEffect(() => {
-    if (isOpen && product) {
-      if (product.swatches && product.swatches.length > 0) {
-        if (preselectedColor) {
-          const preColor = typeof preselectedColor === 'string' ? product.swatches.find(s => s.color === preselectedColor) : null;
-          setSelectedColor(preColor || preselectedColor);
-        } else {
-          const defaultColor = product.swatches.find(s => s.active) || product.swatches[0];
-          setSelectedColor(defaultColor);
-        }
-      } else {
-        setSelectedColor(null);
-      }
-      setSelectedSize(preselectedSize || null);
-      setSelectedVariant(preselectedVariant || null);
-      setQuantity(1);
-    }
-  }, [isOpen, product, preselectedColor, preselectedSize, preselectedVariant]);
-
-  if (!isOpen || !product) return null;
 
   const hasColors = product.swatches && product.swatches.length > 0;
   const hasSizes = product.sizes && product.sizes.length > 0;
@@ -47,17 +60,18 @@ export default function ProductOptionsModal() {
 
   const canAddToCart = (!hasColors || selectedColor) && (!hasSizes || selectedSize) && (!hasVariants || selectedVariant);
 
-  const handleAddToCart = async () => {
+  const submitCartSelection = async (redirectToCheckout) => {
     if (!canAddToCart) return;
     setIsAdding(true);
-    
+
     const selectedImage = selectedColor?.imageUrl || product.imageUrl || (product.images && product.images[0]);
-    
+
     const success = await addToCart({
       id: product.id,
       title: product.name || product.title,
       category: product.category,
       price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
+      variantName: selectedVariant?.name || null,
       image: selectedImage,
       color: selectedColor?.colorName || selectedColor?.color || null,
       size: [selectedSize, selectedVariant?.name].filter(Boolean).join(' / ') || null,
@@ -66,37 +80,17 @@ export default function ProductOptionsModal() {
     });
 
     setIsAdding(false);
-    
+
     if (success) {
       closeQuickAdd();
+      if (redirectToCheckout) {
+        router.push('/checkout');
+      }
     }
   };
 
-  const handleBuyNow = async () => {
-    if (!canAddToCart) return;
-    setIsAdding(true);
-    
-    const selectedImage = selectedColor?.imageUrl || product.imageUrl || (product.images && product.images[0]);
-    
-    const success = await addToCart({
-      id: product.id,
-      title: product.name || product.title,
-      category: product.category,
-      price: Number(selectedVariant ? selectedVariant.price : product.price) || 0,
-      image: selectedImage,
-      color: selectedColor?.colorName || selectedColor?.color || null,
-      size: [selectedSize, selectedVariant?.name].filter(Boolean).join(' / ') || null,
-      quantity: Number(quantity) || 1,
-      availableSizes: Array.isArray(product.sizes) ? product.sizes : []
-    });
-
-    setIsAdding(false);
-    
-    if (success) {
-      closeQuickAdd();
-      router.push('/checkout');
-    }
-  };
+  const handleAddToCart = () => submitCartSelection(false);
+  const handleBuyNow = () => submitCartSelection(true);
 
   const handleQuantityChange = (delta) => {
     setQuantity(prev => Math.max(1, prev + delta));

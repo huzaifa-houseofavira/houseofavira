@@ -179,22 +179,25 @@ export async function DELETE(request, { params }) {
 
     const batchData = batchDoc.data();
 
-    // Only allow removal before allocation
+    // Allow removal before invoices are generated (OPEN, WAITING_FINAL_COST, COST_ALLOCATED)
     if (
       batchData.status !== BATCH_STATUS.OPEN &&
-      batchData.status !== BATCH_STATUS.WAITING_FINAL_COST
+      batchData.status !== BATCH_STATUS.WAITING_FINAL_COST &&
+      batchData.status !== BATCH_STATUS.COST_ALLOCATED
     ) {
       return NextResponse.json(
         {
-          error: `Cannot remove orders from batch with status "${batchData.status}". Only allowed before cost allocation.`,
+          error: `Cannot remove orders from batch with status "${batchData.status}". Only allowed before invoices are generated.`,
         },
         { status: 400 }
       );
     }
 
-    // Verify order is in this batch
+    // Verify order is in this batch (check both batch.order_ids and order.batch_id)
     const currentOrderIds = batchData.order_ids || [];
-    if (!currentOrderIds.includes(order_id)) {
+    const orderSnapCheck = await adminDb.collection('orders').doc(order_id).get();
+    const orderInBatchField = orderSnapCheck.exists && orderSnapCheck.data().batch_id === batchId;
+    if (!currentOrderIds.includes(order_id) && !orderInBatchField) {
       return NextResponse.json(
         { error: `Order ${order_id} is not in this batch` },
         { status: 400 }
@@ -204,13 +207,25 @@ export async function DELETE(request, { params }) {
     const now = new Date().toISOString();
     const writeBatch = adminDb.batch();
 
-    // Reset the order
+    // Reset the order and clear any uninvoiced shipping allocation
     const orderRef = adminDb.collection('orders').doc(order_id);
     writeBatch.update(orderRef, {
       batch_id: null,
+      shipping_due_amount: FieldValue.delete(),
+      shipping_amount_due: FieldValue.delete(),
       order_status: ORDER_STATUS.WEIGHT_ENTERED,
       updated_at: now,
     });
+
+    // Clean up any stale allocation row for this order in this batch
+    const allocSnap = await adminDb
+      .collection('batch_allocations')
+      .where('batch_id', '==', batchId)
+      .where('order_id', '==', order_id)
+      .get();
+    for (const aDoc of allocSnap.docs) {
+      writeBatch.delete(aDoc.ref);
+    }
 
     // Recalculate batch aggregates without this order
     const remainingOrderIds = currentOrderIds.filter((id) => id !== order_id);
@@ -225,21 +240,27 @@ export async function DELETE(request, { params }) {
     }
 
     const uniqueCustomerIds = new Set(
-      remainingOrders.map((o) => o.customer_id).filter(Boolean)
+      remainingOrders.map((o) => o.customer_id || o.customer_email).filter(Boolean)
     );
     const estimatedTotalWeight = remainingOrders.reduce((sum, o) => {
       const weight = parseFloat(o.estimated_order_weight) || 0;
       return sum + weight;
     }, 0);
 
-    // Update batch
-    writeBatch.update(batchRef, {
+    // If cost was previously allocated, mark allocations stale / revert to WAITING_FINAL_COST
+    const batchUpdates = {
       order_ids: remainingOrderIds,
       total_orders_count: remainingOrderIds.length,
       total_customers_count: uniqueCustomerIds.size,
       estimated_total_weight: estimatedTotalWeight,
       updated_at: now,
-    });
+    };
+    if (batchData.status === BATCH_STATUS.COST_ALLOCATED) {
+      batchUpdates.status = BATCH_STATUS.WAITING_FINAL_COST;
+      batchUpdates.allocations_stale = true;
+    }
+
+    writeBatch.update(batchRef, batchUpdates);
 
     await writeBatch.commit();
 

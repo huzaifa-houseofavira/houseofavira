@@ -41,23 +41,34 @@ export async function POST(request, { params }) {
       );
     }
 
-    const finalCost = parseFloat(batchData.final_total_shipment_cost);
+    const finalCost = roundCurrency(parseFloat(batchData.final_total_shipment_cost));
 
-    // 2. Fetch all orders in this batch
-    const orderIds = batchData.order_ids || [];
-    if (orderIds.length === 0) {
+    // 2. Collect ALL orders in this batch (union of batch.order_ids and orders.where('batch_id', '==', batchId))
+    const byFieldSnap = await adminDb
+      .collection('orders')
+      .where('batch_id', '==', batchId)
+      .get();
+
+    const ordersById = new Map();
+    for (const d of byFieldSnap.docs) {
+      ordersById.set(d.id, { id: d.id, ...d.data() });
+    }
+
+    for (const oid of batchData.order_ids || []) {
+      if (!ordersById.has(oid)) {
+        const ordDoc = await adminDb.collection('orders').doc(oid).get();
+        if (ordDoc.exists && (!ordDoc.data().batch_id || ordDoc.data().batch_id === batchId)) {
+          ordersById.set(ordDoc.id, { id: ordDoc.id, ...ordDoc.data() });
+        }
+      }
+    }
+
+    const orders = [...ordersById.values()];
+    if (orders.length === 0) {
       return NextResponse.json(
         { error: 'No orders in this batch to allocate.' },
         { status: 400 }
       );
-    }
-
-    const orders = [];
-    for (const orderId of orderIds) {
-      const orderDoc = await adminDb.collection('orders').doc(orderId).get();
-      if (orderDoc.exists) {
-        orders.push({ id: orderDoc.id, ...orderDoc.data() });
-      }
     }
 
     // Validate each order has weight
@@ -78,11 +89,11 @@ export async function POST(request, { params }) {
       return sum + parseFloat(order.estimated_order_weight);
     }, 0);
 
-    // 4. Calculate allocation for each order
+    // 4. Calculate allocation for each order + exact penny remainder adjustment
     const allocations = orders.map((order) => {
       const orderWeight = parseFloat(order.estimated_order_weight);
-      const weightSharePercent = orderWeight / batchEstimatedTotalWeight;
-      const allocatedShippingAmount = weightSharePercent * finalCost;
+      const weightSharePercent = (orderWeight / batchEstimatedTotalWeight) * 100;
+      const allocatedShippingAmount = (orderWeight / batchEstimatedTotalWeight) * finalCost;
       const roundedShippingAmount = roundCurrency(allocatedShippingAmount);
 
       return {
@@ -92,13 +103,30 @@ export async function POST(request, { params }) {
         customer_name: order.customer_name || order.shipping_name || null,
         customer_email: order.customer_email || order.email || null,
         order_weight: orderWeight,
-        weight_share_percent: roundCurrency(weightSharePercent * 100),
+        weight_share_percent: roundCurrency(weightSharePercent),
         allocated_shipping_amount: allocatedShippingAmount,
         rounded_shipping_amount: roundedShippingAmount,
         batch_total_weight: batchEstimatedTotalWeight,
         batch_total_cost: finalCost,
       };
     });
+
+    // Eliminate cumulative rounding drift (e.g. ₹45,979.98 vs ₹45,980.00) on the heaviest order
+    const roundedSum = roundCurrency(
+      allocations.reduce((sum, a) => sum + a.rounded_shipping_amount, 0)
+    );
+    const pennyDiff = roundCurrency(finalCost - roundedSum);
+    if (pennyDiff !== 0 && allocations.length > 0) {
+      let heaviestIdx = 0;
+      for (let i = 1; i < allocations.length; i++) {
+        if (allocations[i].order_weight > allocations[heaviestIdx].order_weight) {
+          heaviestIdx = i;
+        }
+      }
+      allocations[heaviestIdx].rounded_shipping_amount = roundCurrency(
+        allocations[heaviestIdx].rounded_shipping_amount + pennyDiff
+      );
+    }
 
     const now = new Date().toISOString();
     const writeBatch = adminDb.batch();
@@ -126,32 +154,48 @@ export async function POST(request, { params }) {
       allocationResults.push({ id: allocRef.id, ...allocData });
     }
 
-    // 6. Update each order with shipping amount
+    // 6. Update each order with shipping amount (preserving PAID status if already paid)
     for (const allocation of allocations) {
+      const order = ordersById.get(allocation.order_id);
       const orderRef = adminDb.collection('orders').doc(allocation.order_id);
-      writeBatch.update(orderRef, {
+      const orderUpdate = {
+        batch_id: batchId,
         shipping_due_amount: allocation.rounded_shipping_amount,
-        shipping_payment_status: SHIPPING_PAYMENT_STATUS.NOT_PAID,
+        shipping_amount_due: allocation.rounded_shipping_amount,
         updated_at: now,
-      });
+      };
+      if (order?.shipping_payment_status !== SHIPPING_PAYMENT_STATUS.PAID) {
+        orderUpdate.shipping_payment_status = SHIPPING_PAYMENT_STATUS.NOT_PAID;
+      }
+      writeBatch.update(orderRef, orderUpdate);
     }
 
-    // 7. Update batch status and metadata
+    // 7. Keep batch order_ids, totals, and status cleanly synchronized
+    const syncedOrderIds = orders.map((o) => o.id);
+    const uniqueCustomers = new Set(
+      orders.map((o) => o.customer_id || o.customer_email).filter(Boolean)
+    );
     writeBatch.update(batchRef, {
       status: BATCH_STATUS.COST_ALLOCATED,
-      estimated_total_weight: batchEstimatedTotalWeight,
+      order_ids: syncedOrderIds,
+      total_orders_count: syncedOrderIds.length,
+      total_customers_count: uniqueCustomers.size,
+      estimated_total_weight: roundCurrency(batchEstimatedTotalWeight),
+      allocations_stale: false,
       allocation_generated_at: now,
       updated_at: now,
     });
 
     await writeBatch.commit();
 
-    // 8. Return allocation results
     return NextResponse.json({
       success: true,
       batch_id: batchId,
       final_total_shipment_cost: finalCost,
-      batch_estimated_total_weight: batchEstimatedTotalWeight,
+      allocated_total_sum: roundCurrency(
+        allocations.reduce((s, a) => s + a.rounded_shipping_amount, 0)
+      ),
+      batch_estimated_total_weight: roundCurrency(batchEstimatedTotalWeight),
       total_orders_allocated: allocations.length,
       allocations: allocationResults,
     });

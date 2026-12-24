@@ -27,30 +27,30 @@ export async function GET(request, { params }) {
 
     const batch = { id: batchDoc.id, ...batchDoc.data() };
 
-    // Fetch orders linked to this batch
-    const ordersSnapshot = await adminDb
-      .collection('orders')
-      .where('batch_id', '==', batchId)
-      .get();
+    // Fetch orders, allocations, and invoices linked to this batch
+    const [ordersSnapshot, allocationsSnapshot, invoicesSnapshot] = await Promise.all([
+      adminDb.collection('orders').where('batch_id', '==', batchId).get(),
+      adminDb.collection('batch_allocations').where('batch_id', '==', batchId).get(),
+      adminDb.collection('shipping_invoices').where('batch_id', '==', batchId).get(),
+    ]);
 
     const orders = ordersSnapshot.docs.map((doc) => ({
       id: doc.id,
       ...doc.data(),
     }));
 
-    // Fetch allocations for this batch
-    const allocationsSnapshot = await adminDb
-      .collection('batch_allocations')
-      .where('batch_id', '==', batchId)
-      .get();
-
     const allocations = allocationsSnapshot.docs.map((doc) => ({
       id: doc.id,
       ...doc.data(),
     }));
 
+    const invoices = invoicesSnapshot.docs.map((doc) => ({
+      id: doc.id,
+      ...doc.data(),
+    }));
+
     return NextResponse.json(
-      { batch, orders, allocations },
+      { batch, orders, allocations, invoices },
       { headers: { 'Cache-Control': 'private, no-store, no-cache, must-revalidate' } }
     );
   } catch (error) {
@@ -97,7 +97,7 @@ export async function PATCH(request, { params }) {
         body.actual_total_shipment_weight;
     }
 
-    // Handle final_total_shipment_cost with status transition
+    // Handle final_total_shipment_cost with status transition / stale allocation marker
     if (body.final_total_shipment_cost !== undefined) {
       updateData.final_total_shipment_cost = body.final_total_shipment_cost;
 
@@ -106,7 +106,16 @@ export async function PATCH(request, { params }) {
         currentBatch.status === BATCH_STATUS.WAITING_FINAL_COST
       ) {
         updateData.status = BATCH_STATUS.WAITING_FINAL_COST;
+      } else if (
+        currentBatch.status === BATCH_STATUS.COST_ALLOCATED &&
+        Number(body.final_total_shipment_cost) !== Number(currentBatch.final_total_shipment_cost)
+      ) {
+        updateData.allocations_stale = true;
       }
+    }
+
+    if (body.status === BATCH_STATUS.CLOSED) {
+      updateData.status = BATCH_STATUS.CLOSED;
     }
 
     await batchRef.update(updateData);

@@ -8,7 +8,7 @@ import {
   renderShippingBillEmailHtml,
 } from '@/lib/shipping-bill';
 
-function createTransporter() {
+export function createTransporter() {
   const user = (process.env.EMAIL_USER || 'houseofaviraorders@gmail.com')
     .trim()
     .replace(/^["']|["']$/g, '');
@@ -33,7 +33,7 @@ function createTransporter() {
   });
 }
 
-const BRAND = {
+export const BRAND = {
   name: 'House of Avira',
   email: (process.env.EMAIL_USER || 'houseofaviraorders@gmail.com').trim().replace(/^["']|["']$/g, ''),
   website: 'https://houseofavira.shop',

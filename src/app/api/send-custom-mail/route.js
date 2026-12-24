@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
 import { sanitizeString, sanitizeEmail, sanitizeHtml } from '@/lib/sanitize';
+import { BRAND, createTransporter } from '@/lib/email-service';
 
 export async function POST(request) {
   try {
     const rawBody = await request.json();
     const email = sanitizeEmail(rawBody.email);
-    const name = sanitizeString(rawBody.name, 100);
+    const name = sanitizeHtml(sanitizeString(rawBody.name, 100));
     const subject = sanitizeString(rawBody.subject, 200);
     const message = sanitizeHtml(sanitizeString(rawBody.message, 5000));
     const link = sanitizeString(rawBody.link, 500);
@@ -15,13 +15,7 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Missing required fields or invalid email' }, { status: 400 });
     }
 
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.EMAIL_USER || 'houseofavira@gmail.com',
-        pass: process.env.EMAIL_PASS,
-      },
-    });
+    const transporter = createTransporter();
 
     const ctaHtml = link ? `
       <div style="text-align: center; margin-top: 30px; margin-bottom: 20px;">
@@ -36,7 +30,7 @@ export async function POST(request) {
     const formattedMessage = message.replace(/\n/g, '<br>');
 
     const mailOptions = {
-      from: `"House of Avira" <${process.env.EMAIL_USER || 'houseofavira@gmail.com'}>`,
+      from: `"House of Avira" <${BRAND.email}>`,
       to: email,
       subject: subject,
       html: `
@@ -81,7 +75,7 @@ export async function POST(request) {
         </body>
         </html>
       `,
-      replyTo: process.env.EMAIL_USER || 'houseofavira@gmail.com',
+      replyTo: BRAND.email,
     };
 
     await transporter.sendMail(mailOptions);

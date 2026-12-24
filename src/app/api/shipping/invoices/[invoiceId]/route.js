@@ -224,6 +224,30 @@ export async function DELETE(request, { params }) {
     // 2. Delete the invoice
     batchWrite.delete(invoiceRef);
 
+    // 3. If this was the last invoice in its batch and batch was INVOICES_GENERATED,
+    // revert batch status back to COST_ALLOCATED so the batch isn't trapped locked.
+    if (invoiceData.batch_id) {
+      const batchRef = adminDb.collection('shipment_batches').doc(invoiceData.batch_id);
+      const [batchSnap, remainingInvsSnap] = await Promise.all([
+        batchRef.get(),
+        adminDb
+          .collection('shipping_invoices')
+          .where('batch_id', '==', invoiceData.batch_id)
+          .get(),
+      ]);
+      const otherInvs = remainingInvsSnap.docs.filter((d) => d.id !== invoiceId);
+      if (
+        batchSnap.exists &&
+        otherInvs.length === 0 &&
+        batchSnap.data().status === 'INVOICES_GENERATED'
+      ) {
+        batchWrite.update(batchRef, {
+          status: 'COST_ALLOCATED',
+          updated_at: new Date().toISOString(),
+        });
+      }
+    }
+
     await batchWrite.commit();
 
     return NextResponse.json({ success: true, message: 'Invoice deleted successfully.' });

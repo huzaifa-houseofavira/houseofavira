@@ -28,6 +28,19 @@ const normalizeCartItem = (item) => {
   };
 };
 
+function computeCouponDiscount(coupon, subtotal) {
+  if (!coupon || subtotal <= 0) return { discount: 0, valid: false };
+  const minOrderValue = parsePrice(coupon.minOrderValue);
+  const discountVal = parsePrice(coupon.discountValue ?? coupon.discount);
+  if (minOrderValue > 0 && subtotal < minOrderValue) {
+    return { discount: 0, valid: false, minOrderValue };
+  }
+  const discountType = coupon.discountType || coupon.type;
+  let discount = discountType === 'percentage' ? subtotal * (discountVal / 100) : discountVal;
+  discount = Number.isFinite(discount) ? Math.min(subtotal, Math.max(0, Math.round(discount * 100) / 100)) : 0;
+  return { discount, valid: true };
+}
+
 const normalizeCart = (rawCart) => {
   if (!Array.isArray(rawCart)) return [];
   return rawCart.map(normalizeCartItem).filter(Boolean);
@@ -260,27 +273,23 @@ export const useCartStore = create((set, get) => ({
     if (!appliedCoupon) return;
 
     const subtotal = cart.reduce((total, item) => total + (parsePrice(item?.price) * (Number(item?.quantity) || 1)), 0);
-    const minOrderValue = parsePrice(appliedCoupon.minOrderValue);
-    const discountVal = parsePrice(appliedCoupon.discountValue);
-    
-    if (minOrderValue > 0 && subtotal < minOrderValue) {
+    const { discount, valid } = computeCouponDiscount(appliedCoupon, subtotal);
+    if (!valid) {
       set({ appliedCoupon: null, discountAmount: 0 });
       return;
     }
 
-    let discount = 0;
-    if (appliedCoupon.discountType === 'percentage') {
-      discount = subtotal * (discountVal / 100);
-    } else {
-      discount = discountVal;
-    }
-
-    set({ discountAmount: Number.isFinite(discount) ? discount : 0 });
+    set({ discountAmount: discount });
   },
 
   applyCoupon: async (code) => {
     try {
-      const q = query(collection(db, 'coupons'), where('code', '==', code.toUpperCase()), where('isActive', '==', true));
+      const normalized = String(code || '').trim().toUpperCase();
+      if (!normalized) {
+        return { success: false, message: 'Please enter a coupon code.' };
+      }
+
+      const q = query(collection(db, 'coupons'), where('code', '==', normalized), where('isActive', '==', true));
       const snapshot = await getDocs(q);
       
       if (snapshot.empty) {
@@ -290,21 +299,13 @@ export const useCartStore = create((set, get) => ({
       const coupon = { id: snapshot.docs[0].id, ...snapshot.docs[0].data() };
       const { cart } = get();
       const subtotal = cart.reduce((total, item) => total + (parsePrice(item?.price) * (Number(item?.quantity) || 1)), 0);
-      const minOrderValue = parsePrice(coupon.minOrderValue);
-      const discountVal = parsePrice(coupon.discountValue);
+      const { discount, valid, minOrderValue } = computeCouponDiscount(coupon, subtotal);
       
-      if (minOrderValue > 0 && subtotal < minOrderValue) {
+      if (!valid) {
         return { success: false, message: `Minimum order value of ₹${minOrderValue} required.` };
       }
 
-      let discount = 0;
-      if (coupon.discountType === 'percentage') {
-        discount = subtotal * (discountVal / 100);
-      } else {
-        discount = discountVal;
-      }
-
-      set({ appliedCoupon: coupon, discountAmount: Number.isFinite(discount) ? discount : 0 });
+      set({ appliedCoupon: coupon, discountAmount: discount });
       return { success: true, message: 'Coupon applied successfully!' };
     } catch (error) {
       console.error("Error applying coupon:", error);

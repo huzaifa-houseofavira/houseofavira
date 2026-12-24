@@ -94,33 +94,74 @@ export async function POST(request) {
       }
 
       const productData = productSnap.data();
-      const dbPrice = Number(productData.price) || 0;
-      const quantity = Number(item.quantity) || 1;
+      let dbPrice = Number(productData.price) || 0;
+
+      // Match variant pricing if customer selected a custom variant (e.g. variant.price)
+      if (Array.isArray(productData.variants) && productData.variants.length > 0) {
+        const rawVariantName =
+          item.variantName ||
+          (typeof item.size === 'string' && item.size.includes(' / ')
+            ? item.size.split(' / ').slice(-1)[0].trim()
+            : typeof item.size === 'string'
+              ? item.size.trim()
+              : null);
+        if (rawVariantName) {
+          const matchedVariant = productData.variants.find(
+            (v) => v?.name && String(v.name).trim().toLowerCase() === rawVariantName.toLowerCase()
+          );
+          if (matchedVariant && Number(matchedVariant.price) > 0) {
+            dbPrice = Number(matchedVariant.price);
+          }
+        }
+      }
+
+      const quantity = Math.max(1, Math.floor(Number(item.quantity) || 1));
 
       secureSubtotal += dbPrice * quantity;
       
       // Keep the item data but use the secure price
       validatedItems.push({
         ...item,
-        price: dbPrice, // Override with secure price
+        quantity,
+        price: dbPrice, // Override with secure authoritative product/variant price
         name: item.title || item.name || productData.name || 'Unknown Item'
       });
     }
 
-    // Apply Coupon if valid
+    // Apply Coupon if valid (match by `code` field or doc ID, supporting both field conventions)
     let secureDiscount = 0;
     if (coupon_code) {
-      const couponRef = adminDb.collection('coupons').doc(coupon_code);
-      const couponSnap = await couponRef.get();
-      
-      if (couponSnap.exists) {
-        const couponData = couponSnap.data();
-        if (couponData.active !== false) { // Default to active if not explicitly false
-          if (couponData.type === 'percentage') {
-            secureDiscount = (secureSubtotal * Number(couponData.discount)) / 100;
+      const normalizedCode = String(coupon_code).trim().toUpperCase();
+      let couponData = null;
+
+      const byCodeSnap = await adminDb
+        .collection('coupons')
+        .where('code', '==', normalizedCode)
+        .limit(1)
+        .get();
+
+      if (!byCodeSnap.empty) {
+        couponData = byCodeSnap.docs[0].data();
+      } else {
+        const directSnap = await adminDb.collection('coupons').doc(normalizedCode).get();
+        if (directSnap.exists) {
+          couponData = directSnap.data();
+        }
+      }
+
+      if (couponData) {
+        const isCouponActive = couponData.isActive !== false && couponData.active !== false;
+        const minOrder = Number(couponData.minOrderValue) || 0;
+        const discountType = couponData.discountType || couponData.type;
+        const discountVal = Number(couponData.discountValue ?? couponData.discount) || 0;
+
+        if (isCouponActive && discountVal > 0 && (minOrder <= 0 || secureSubtotal >= minOrder)) {
+          if (discountType === 'percentage') {
+            secureDiscount = (secureSubtotal * discountVal) / 100;
           } else {
-            secureDiscount = Number(couponData.discount) || 0;
+            secureDiscount = discountVal;
           }
+          secureDiscount = Math.min(secureSubtotal, Math.max(0, Math.round(secureDiscount * 100) / 100));
         }
       }
     }

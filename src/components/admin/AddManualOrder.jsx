@@ -334,7 +334,18 @@ export default function AddManualOrder({ onSuccess, onCancel }) {
                   <label className="block text-xs font-semibold text-[#86868b] mb-1.5">Payment Status</label>
                   <select 
                     value={orderConfig.paymentStatus}
-                    onChange={e => setOrderConfig({...orderConfig, paymentStatus: e.target.value})}
+                    onChange={e => {
+                      const nextPay = e.target.value;
+                      setOrderConfig((prev) => ({
+                        ...prev,
+                        paymentStatus: nextPay,
+                        status:
+                          nextPay === PRODUCT_PAYMENT_STATUS.CONFIRMED &&
+                          prev.status === ORDER_STATUS.PLACED
+                            ? ORDER_STATUS.PRODUCT_PAID
+                            : prev.status,
+                      }));
+                    }}
                     className="w-full px-3 py-2 bg-[#F5F5F7] border border-transparent hover:border-[#d2d2d7] rounded-lg text-sm text-black focus:ring-2 focus:ring-[#0071e3] outline-none transition-all cursor-pointer"
                   >
                     {Object.values(PRODUCT_PAYMENT_STATUS).map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}

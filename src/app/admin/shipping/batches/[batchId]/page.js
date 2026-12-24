@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, useCallback, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
   ArrowLeft, Boxes, Scale, Calculator, Receipt, 
-  Trash2, Loader2, CheckCircle2, User, Globe
+  Trash2, Loader2, CheckCircle2, User, Globe, AlertTriangle
 } from 'lucide-react';
 import Link from 'next/link';
 import StatusBadge from '@/components/admin/shipping/StatusBadge';
@@ -19,6 +19,7 @@ export default function BatchDetailPage({ params }) {
   const [batch, setBatch] = useState(null);
   const [orders, setOrders] = useState([]);
   const [allocations, setAllocations] = useState([]);
+  const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   
   const [finalCostInput, setFinalCostInput] = useState('');
@@ -27,7 +28,21 @@ export default function BatchDetailPage({ params }) {
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, type: null, data: null });
 
-  const fetchBatchData = async () => {
+  const applyBatchPayload = useCallback((data) => {
+    setBatch(data.batch);
+    setOrders(data.orders || []);
+    setAllocations(data.allocations || []);
+    setInvoices(data.invoices || []);
+
+    if (data.batch?.final_total_shipment_cost) {
+      setFinalCostInput(data.batch.final_total_shipment_cost.toString());
+    }
+    if (data.batch?.actual_total_shipment_weight) {
+      setActualWeightInput(data.batch.actual_total_shipment_weight.toString());
+    }
+  }, []);
+
+  const fetchBatchData = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch(`/api/shipping/batches/${batchId}`);
@@ -39,27 +54,46 @@ export default function BatchDetailPage({ params }) {
         throw new Error('Failed to fetch batch details');
       }
       const data = await res.json();
-      setBatch(data.batch);
-      setOrders(data.orders || []);
-      setAllocations(data.allocations || []);
-      
-      if (data.batch.final_total_shipment_cost) {
-        setFinalCostInput(data.batch.final_total_shipment_cost.toString());
-      }
-      if (data.batch.actual_total_shipment_weight) {
-        setActualWeightInput(data.batch.actual_total_shipment_weight.toString());
-      }
+      applyBatchPayload(data);
     } catch (err) {
       console.error(err);
       alert('Error loading batch data');
     } finally {
       setLoading(false);
     }
-  };
+  }, [batchId, router, applyBatchPayload]);
 
   useEffect(() => {
-    fetchBatchData();
-  }, [batchId]);
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/shipping/batches/${batchId}`);
+        if (!active) return;
+        if (!res.ok) {
+          if (res.status === 404) {
+            router.push('/admin/shipping/batches');
+            return;
+          }
+          throw new Error('Failed to fetch batch details');
+        }
+        const data = await res.json();
+        if (!active) return;
+        applyBatchPayload(data);
+      } catch (err) {
+        if (active) {
+          console.error(err);
+          alert('Error loading batch data');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [batchId, router, applyBatchPayload]);
 
   const handleUpdateBatch = async () => {
     const cost = parseFloat(finalCostInput);
@@ -178,7 +212,29 @@ export default function BatchDetailPage({ params }) {
 
   const isCostAllocated = ['COST_ALLOCATED', 'INVOICES_GENERATED', 'CLOSED'].includes(batch.status);
   const isInvoicesGenerated = ['INVOICES_GENERATED', 'CLOSED'].includes(batch.status);
-  const canRemoveOrders = ['OPEN', 'WAITING_FINAL_COST'].includes(batch.status);
+  const canRemoveOrders = ['OPEN', 'WAITING_FINAL_COST', 'COST_ALLOCATED'].includes(batch.status);
+
+  const allocationByOrder = new Map(allocations.map((a) => [a.order_id, a]));
+  const invoiceByOrder = new Map(invoices.map((inv) => [inv.order_id, inv]));
+  const totalEstWeight = Number(
+    orders.reduce((sum, o) => sum + (Number(o.estimated_order_weight) || 0), 0).toFixed(2)
+  );
+  const allocatedTotal = Number(
+    allocations.reduce((sum, a) => sum + (Number(a.rounded_shipping_amount) || 0), 0).toFixed(2)
+  );
+  const targetBatchCost = Number(batch.final_total_shipment_cost) || 0;
+  const allocationVariance = Number((allocatedTotal - targetBatchCost).toFixed(2));
+  const paidInvoices = invoices.filter((inv) => inv.payment_status === 'PAID');
+  const unpaidInvoices = invoices.filter((inv) => inv.payment_status !== 'PAID');
+  const paidInvoicesTotal = Number(
+    paidInvoices.reduce((sum, inv) => sum + (Number(inv.amount_paid || inv.amount_due) || 0), 0).toFixed(2)
+  );
+  const pendingInvoicesTotal = Number(
+    unpaidInvoices.reduce((sum, inv) => sum + (Number(inv.amount_due) || 0), 0).toFixed(2)
+  );
+  const missingInvoicesCount = orders.filter((o) => !invoiceByOrder.has(o.id)).length;
+  const tableColSpan =
+    3 + (isCostAllocated ? 1 : 0) + (isInvoicesGenerated ? 1 : 0) + (canRemoveOrders ? 1 : 0);
 
   return (
     <div className="space-y-6" style={{ fontFamily: '"DM Sans", sans-serif' }}>
@@ -214,8 +270,34 @@ export default function BatchDetailPage({ params }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
-        {/* Left Column: Orders */}
+        {/* Left Column: Orders & Reconciliation */}
         <div className="lg:col-span-2 space-y-6">
+          {(isCostAllocated || invoices.length > 0) && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white rounded-2xl p-4 border border-[#d2d2d7]/50 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#86868b]">Target Batch Cost</p>
+                <p className="text-base font-bold text-black mt-1">{formatCurrency(targetBatchCost)}</p>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-[#d2d2d7]/50 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#86868b]">Sum of Allocations</p>
+                <p className="text-base font-bold text-black mt-1">{formatCurrency(allocatedTotal)}</p>
+                <p className={`text-[10px] mt-0.5 font-semibold ${Math.abs(allocationVariance) <= 0.5 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                  {allocationVariance === 0 ? 'Exact match' : `Diff: ${allocationVariance > 0 ? '+' : ''}${formatCurrency(allocationVariance)}`}
+                </p>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-[#d2d2d7]/50 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#86868b]">Invoices Paid</p>
+                <p className="text-base font-bold text-emerald-700 mt-1">{formatCurrency(paidInvoicesTotal)}</p>
+                <p className="text-[10px] text-[#86868b] mt-0.5">{paidInvoices.length} of {orders.length} orders</p>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-[#d2d2d7]/50 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#86868b]">Pending Balance</p>
+                <p className="text-base font-bold text-amber-700 mt-1">{formatCurrency(pendingInvoicesTotal)}</p>
+                <p className="text-[10px] text-[#86868b] mt-0.5">{unpaidInvoices.length} unpaid{missingInvoicesCount > 0 ? ` · ${missingInvoicesCount} missing` : ''}</p>
+              </div>
+            </div>
+          )}
+
           <div className="bg-white rounded-2xl shadow-[0_2px_10px_rgba(0,0,0,0.04)] border border-[#d2d2d7]/50 overflow-hidden">
             <div className="px-6 py-5 border-b border-[#d2d2d7]/50 flex justify-between items-center bg-[#F5F5F7]/30">
               <h3 className="text-sm font-bold uppercase tracking-widest text-black flex items-center gap-2">
@@ -230,12 +312,14 @@ export default function BatchDetailPage({ params }) {
                     <th className="px-5 py-3">Customer</th>
                     <th className="px-5 py-3">Est. Weight</th>
                     {isCostAllocated && <th className="px-5 py-3">Allocated Cost</th>}
+                    {isInvoicesGenerated && <th className="px-5 py-3">Invoice</th>}
                     {canRemoveOrders && <th className="px-5 py-3 text-right">Action</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#d2d2d7]/30">
                   {orders.map(order => {
-                    const allocation = allocations.find(a => a.order_id === order.id);
+                    const allocation = allocationByOrder.get(order.id);
+                    const invoice = invoiceByOrder.get(order.id);
                     return (
                       <tr key={order.id} className="hover:bg-[#F5F5F7]/50 transition-colors">
                         <td className="px-5 py-4 whitespace-nowrap">
@@ -254,7 +338,7 @@ export default function BatchDetailPage({ params }) {
                             {order.estimated_order_weight?.toFixed(2)} kg
                             {allocation && (
                               <span className="ml-2 text-[10px] bg-[#F5F5F7] px-1.5 py-0.5 rounded text-[#86868b] font-bold">
-                                {(allocation.weight_share_percent * 100).toFixed(1)}%
+                                {Number(allocation.weight_share_percent || 0).toFixed(2)}%
                               </span>
                             )}
                           </span>
@@ -267,6 +351,26 @@ export default function BatchDetailPage({ params }) {
                               </span>
                             ) : (
                               <span className="text-sm text-[#86868b]">—</span>
+                            )}
+                          </td>
+                        )}
+                        {isInvoicesGenerated && (
+                          <td className="px-5 py-3 whitespace-nowrap">
+                            {invoice ? (
+                              <div className="flex flex-col">
+                                <span className={`inline-flex w-fit px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  invoice.payment_status === 'PAID'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                }`}>
+                                  {invoice.payment_status === 'PAID' ? 'PAID' : (invoice.invoice_status || 'UNPAID')}
+                                </span>
+                                <span className="text-[10px] text-[#86868b] mt-0.5 font-mono">{invoice.invoice_number}</span>
+                              </div>
+                            ) : (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-red-50 text-red-700 border border-red-200">
+                                Missing
+                              </span>
                             )}
                           </td>
                         )}
@@ -286,12 +390,28 @@ export default function BatchDetailPage({ params }) {
                   })}
                   {orders.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-5 py-8 text-center text-sm text-[#86868b]">
+                      <td colSpan={tableColSpan} className="px-5 py-8 text-center text-sm text-[#86868b]">
                         No orders in this batch.
                       </td>
                     </tr>
                   )}
                 </tbody>
+                {orders.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-[#d2d2d7] bg-[#F5F5F7]/70 text-xs font-bold text-black">
+                      <td className="px-5 py-3 uppercase tracking-wider text-[10px] text-[#86868b]">Totals</td>
+                      <td className="px-5 py-3">{orders.length} orders</td>
+                      <td className="px-5 py-3">{totalEstWeight.toFixed(2)} kg</td>
+                      {isCostAllocated && <td className="px-5 py-3">{formatCurrency(allocatedTotal)}</td>}
+                      {isInvoicesGenerated && (
+                        <td className="px-5 py-3 text-[11px] text-[#86868b]">
+                          {paidInvoices.length} paid · {unpaidInvoices.length} pending
+                        </td>
+                      )}
+                      {canRemoveOrders && <td className="px-5 py-3" />}
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>
@@ -375,12 +495,21 @@ export default function BatchDetailPage({ params }) {
 
               {isCostAllocated && !isInvoicesGenerated && (
                 <div className="space-y-3">
-                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <p className="text-xs text-emerald-800">
-                      Costs have been allocated successfully. Review the amounts in the table before generating invoices.
-                    </p>
-                  </div>
+                  {batch.allocations_stale ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <p className="text-xs text-amber-800">
+                        Batch cost or orders changed after calculation. Click Recalculate before generating invoices.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <p className="text-xs text-emerald-800">
+                        Costs have been allocated successfully. Review the amounts in the table before generating invoices.
+                      </p>
+                    </div>
+                  )}
                   
                   <div className="flex gap-2">
                     <button
@@ -392,7 +521,7 @@ export default function BatchDetailPage({ params }) {
                     </button>
                     <button
                       onClick={() => setConfirmModal({ type: 'GENERATE_INVOICES', isOpen: true })}
-                      disabled={actionLoading}
+                      disabled={actionLoading || batch.allocations_stale}
                       className="flex-[2] flex items-center justify-center gap-2 py-3 bg-[#0071e3] text-white text-[11px] font-bold uppercase tracking-widest rounded-xl hover:bg-[#0071e3]/90 transition-colors disabled:opacity-50"
                     >
                       <Receipt className="w-3.5 h-3.5" /> Generate Invoices
@@ -402,18 +531,39 @@ export default function BatchDetailPage({ params }) {
               )}
 
               {isInvoicesGenerated && (
-                <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl text-center">
-                  <Receipt className="w-6 h-6 text-blue-600 mx-auto mb-2" />
-                  <h4 className="text-sm font-bold text-blue-900 mb-1">Invoices Generated</h4>
-                  <p className="text-xs text-blue-700 mb-3">
-                    Shipping invoices have been created for all orders in this batch.
-                  </p>
-                  <Link 
-                    href={`/admin/shipping/invoices?batch_id=${batchId}`}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg hover:bg-blue-700 transition-colors"
-                  >
-                    View Invoices <ArrowLeft className="w-3 h-3 rotate-180" />
-                  </Link>
+                <div className="space-y-3">
+                  {missingInvoicesCount > 0 ? (
+                    <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-center">
+                      <AlertTriangle className="w-6 h-6 text-amber-600 mx-auto mb-2" />
+                      <h4 className="text-sm font-bold text-amber-900 mb-1">
+                        {missingInvoicesCount} Missing Invoice{missingInvoicesCount > 1 ? 's' : ''}
+                      </h4>
+                      <p className="text-xs text-amber-800 mb-3">
+                        Some orders in this batch do not have shipping invoices yet.
+                      </p>
+                      <button
+                        onClick={() => setConfirmModal({ type: 'GENERATE_INVOICES', isOpen: true })}
+                        disabled={actionLoading}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-amber-600 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg hover:bg-amber-700 transition-colors disabled:opacity-50"
+                      >
+                        <Receipt className="w-3.5 h-3.5" /> Generate Missing Invoices
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl text-center">
+                      <Receipt className="w-6 h-6 text-blue-600 mx-auto mb-2" />
+                      <h4 className="text-sm font-bold text-blue-900 mb-1">Invoices Generated</h4>
+                      <p className="text-xs text-blue-700 mb-3">
+                        Shipping invoices have been created for all {orders.length} orders in this batch.
+                      </p>
+                      <Link 
+                        href={`/admin/shipping/invoices?batch_id=${batchId}`}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg hover:bg-blue-700 transition-colors"
+                      >
+                        View Invoices <ArrowLeft className="w-3 h-3 rotate-180" />
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

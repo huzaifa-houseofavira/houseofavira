@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import {
   ORDER_STATUS,
   WEIGHT_STATUS,
+  isOrderProductPaid,
 } from '@/lib/shipping-constants';
 
 export async function PATCH(request, { params }) {
@@ -45,8 +46,18 @@ export async function PATCH(request, { params }) {
 
     const orderData = orderSnap.data();
 
-    // Only allow weight entry/update when order is in PRODUCT_PAID, PLACED, or WEIGHT_ENTERED state
-    const allowedStatuses = [ORDER_STATUS.PRODUCT_PAID, ORDER_STATUS.WEIGHT_ENTERED, ORDER_STATUS.PLACED];
+    if (!isOrderProductPaid(orderData)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Product payment must be confirmed before entering shipping weight.',
+        },
+        { status: 409 }
+      );
+    }
+
+    // Only allow weight entry/update when order is in PRODUCT_PAID or WEIGHT_ENTERED state
+    const allowedStatuses = [ORDER_STATUS.PRODUCT_PAID, ORDER_STATUS.WEIGHT_ENTERED];
     if (!allowedStatuses.includes(orderData.order_status)) {
       return NextResponse.json(
         {

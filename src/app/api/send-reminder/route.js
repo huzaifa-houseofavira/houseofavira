@@ -1,28 +1,23 @@
 import { NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
-import { sanitizeString, sanitizeEmail } from '@/lib/sanitize';
+import { sanitizeString, sanitizeEmail, sanitizeHtml } from '@/lib/sanitize';
+import { BRAND, createTransporter } from '@/lib/email-service';
 
 export async function POST(request) {
   try {
     const rawBody = await request.json();
     const email = sanitizeEmail(rawBody.email);
     const name = sanitizeString(rawBody.name, 100);
-    const itemCount = rawBody.itemCount;
+    const safeHtmlName = sanitizeHtml(name);
+    const itemCount = Number(rawBody.itemCount) || 0;
 
     if (!email || !name || !itemCount) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: {
-        user: process.env.EMAIL_USER || 'houseofavira@gmail.com',
-        pass: process.env.EMAIL_PASS, // Needs to be set in .env.local
-      },
-    });
+    const transporter = createTransporter();
 
     const mailOptions = {
-      from: `"House of Avira" <${process.env.EMAIL_USER || 'houseofavira@gmail.com'}>`,
+      from: `"House of Avira" <${BRAND.email}>`,
       to: email,
       subject: 'You left something behind...',
       html: `
@@ -41,7 +36,7 @@ export async function POST(request) {
             </h1>
             
             <h2 style="font-size: 20px; font-weight: 500; color: #000000; margin-bottom: 20px;">
-              Hi ${name},
+              Hi ${safeHtmlName},
             </h2>
             
             <p style="font-size: 15px; color: #555555; line-height: 1.6; margin-bottom: 30px;">
@@ -70,7 +65,7 @@ export async function POST(request) {
         </html>
       `,
       text: `HOUSE OF AVIRA\n\nHi ${name},\n\nWe noticed you were browsing our collections and left ${itemCount} item(s) waiting in your cart. Our pieces are highly curated and often sell out fast.\n\nReturn to your cart to complete your order here: https://houseofavira.shop/checkout\n\nIf you have any questions or need styling advice, simply reply to this email. We're here to help.\n\nStay inspired,\nThe House of Avira Team\n\n© ${new Date().getFullYear()} House of Avira. All rights reserved.`,
-      replyTo: process.env.EMAIL_USER || 'houseofavira@gmail.com',
+      replyTo: BRAND.email,
     };
 
     await transporter.sendMail(mailOptions);

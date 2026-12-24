@@ -55,7 +55,10 @@ export async function POST(request, { params }) {
 
     const batchData = batchDoc.data();
 
-    if (batchData.status !== BATCH_STATUS.COST_ALLOCATED) {
+    if (
+      batchData.status !== BATCH_STATUS.COST_ALLOCATED &&
+      batchData.status !== BATCH_STATUS.INVOICES_GENERATED
+    ) {
       return NextResponse.json(
         {
           error: `Cannot generate invoices for batch with status "${batchData.status}". Batch must have status COST_ALLOCATED (allocation must be completed first).`,
@@ -86,7 +89,14 @@ export async function POST(request, { params }) {
     }));
 
     const now = new Date().toISOString();
-    const writeBatch = adminDb.batch();
+    const razorpay = getRazorpayClient();
+    if (!razorpay) {
+      return NextResponse.json(
+        { error: 'Razorpay credentials not configured' },
+        { status: 503 }
+      );
+    }
+
     let createdCount = 0;
     let skippedCount = 0;
 
@@ -104,47 +114,50 @@ export async function POST(request, { params }) {
         continue;
       }
 
-      // Fetch order to get customer country
+      // Fetch order to get customer country & phone
       const orderDoc = await adminDb.collection('orders').doc(allocation.order_id).get();
       const orderData = orderDoc.exists ? orderDoc.data() : {};
       const currency = getCurrencyForCountry(orderData.customer_country || 'india');
-      
+      const resolvedPhone =
+        orderData.customer_phone ||
+        orderData.shipping_address?.phone ||
+        allocation.customer_phone ||
+        null;
+
       const invoiceNumber = generateInvoiceNumber();
       const invoiceRef = adminDb.collection('shipping_invoices').doc();
-      
+
       // Generate Razorpay Payment Link
       let paymentLinkId = null;
       let paymentLinkUrl = null;
       try {
-        const razorpay = getRazorpayClient();
-        if (!razorpay) {
-          throw new Error('Razorpay credentials not configured');
-        }
         const amountInPaise = Math.round(allocation.rounded_shipping_amount * 100);
+        const customerPayload = {
+          name: allocation.customer_name || 'Customer',
+          email: allocation.customer_email || '',
+        };
+        if (resolvedPhone && String(resolvedPhone).replace(/\D/g, '').length >= 10) {
+          customerPayload.contact = String(resolvedPhone).trim();
+        }
         const paymentLink = await razorpay.paymentLink.create({
           amount: amountInPaise,
           currency: currency.code,
           accept_partial: false,
           reference_id: invoiceNumber,
           description: `Shipping Payment for Order ${allocation.order_id}`,
-          customer: {
-            name: allocation.customer_name || 'Customer',
-            email: allocation.customer_email || ''
-          },
+          customer: customerPayload,
           notify: {
-            email: true, // Razorpay will send email
-            sms: false
+            email: true,
+            sms: false,
           },
           reminder_enable: true,
           callback_url: `${resolveBaseUrl(request)}/shipping-success?invoice_id=${invoiceRef.id}`,
-          callback_method: 'get'
+          callback_method: 'get',
         });
         paymentLinkId = paymentLink.id;
         paymentLinkUrl = paymentLink.short_url;
       } catch (err) {
         console.error('Error creating Razorpay payment link:', err);
-        // We can either fail the whole process or continue without payment link
-        // We will throw so it doesn't create partial invoices without links
         throw new Error(`Failed to generate payment link for order ${allocation.order_id}: ${err.message}`);
       }
 
@@ -158,13 +171,10 @@ export async function POST(request, { params }) {
         customer_id: allocation.customer_id || null,
         customer_name: allocation.customer_name || null,
         customer_email: allocation.customer_email || null,
-        customer_phone:
-          orderData.customer_phone ||
-          orderData.shipping_address?.phone ||
-          allocation.customer_phone ||
-          null,
+        customer_phone: resolvedPhone,
         amount_due: allocation.rounded_shipping_amount,
         amount_paid: 0,
+        weight_kg: allocation.order_weight ?? null,
         due_date: dueDate,
         invoice_status: INVOICE_STATUS.DRAFT,
         payment_status: INVOICE_PAYMENT_STATUS.NOT_PAID,
@@ -174,29 +184,28 @@ export async function POST(request, { params }) {
         paid_at: null,
       };
 
-      writeBatch.set(invoiceRef, invoiceData);
-
-      // 5. Update the order with invoice reference and status
+      // Commit per created invoice immediately after Razorpay link succeeds so no live link can be orphaned
+      const perInvoiceBatch = adminDb.batch();
+      perInvoiceBatch.set(invoiceRef, invoiceData);
       const orderRef = adminDb.collection('orders').doc(allocation.order_id);
-      writeBatch.update(orderRef, {
+      perInvoiceBatch.update(orderRef, {
         shipping_invoice_id: invoiceRef.id,
         shipping_payment_link: paymentLinkUrl,
         shipping_amount_due: allocation.rounded_shipping_amount,
         order_status: ORDER_STATUS.SHIPPING_INVOICED,
         updated_at: now,
       });
+      await perInvoiceBatch.commit();
 
       createdCount++;
     }
 
-    // 6. Update batch status
-    writeBatch.update(batchRef, {
+    // 6. Update batch status cleanly once invoices exist
+    await batchRef.update({
       status: BATCH_STATUS.INVOICES_GENERATED,
-      invoices_generated_at: now,
+      invoices_generated_at: batchData.invoices_generated_at || now,
       updated_at: now,
     });
-
-    await writeBatch.commit();
 
     // 7. Return created invoices count
     return NextResponse.json({
