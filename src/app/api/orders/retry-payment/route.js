@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireUser, isAdminClaims } from '@/lib/auth-server';
 import { PRODUCT_PAYMENT_STATUS } from '@/lib/shipping-constants';
 import { getRazorpayClient } from '@/lib/confirm-shipping-payment';
 import {
@@ -10,6 +11,9 @@ import {
 
 export async function POST(request) {
   try {
+    const authResult = await requireUser(request);
+    if (!authResult.ok) return authResult.response;
+
     const { orderId } = await request.json();
 
     if (!orderId) {
@@ -37,6 +41,18 @@ export async function POST(request) {
     }
 
     const data = orderDoc.data();
+    const callerEmail = authResult.user.email?.trim().toLowerCase();
+    const orderEmail = data.customer_email?.trim().toLowerCase();
+    const isOwner =
+      (data.customer_id && data.customer_id === authResult.user.uid) ||
+      (callerEmail && orderEmail && callerEmail === orderEmail);
+
+    if (!isOwner && !isAdminClaims(authResult.user)) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden: You do not own this order.' },
+        { status: 403 }
+      );
+    }
 
     if (data.product_payment_status === PRODUCT_PAYMENT_STATUS.CONFIRMED) {
       return NextResponse.json({

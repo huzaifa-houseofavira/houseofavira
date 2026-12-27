@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   ORDER_STATUS,
   WEIGHT_STATUS,
@@ -8,6 +9,9 @@ import {
 
 export async function PATCH(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     const { orderId } = await params;
 
     if (!orderId) {

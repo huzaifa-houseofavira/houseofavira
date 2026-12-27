@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   getCurrencyForCountry,
   INVOICE_STATUS,
@@ -13,6 +14,9 @@ import {
 // POST /api/shipping/invoices/[invoiceId]/send
 export async function POST(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },

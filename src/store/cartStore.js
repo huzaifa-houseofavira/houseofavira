@@ -145,14 +145,13 @@ export const useCartStore = create((set, get) => ({
       quantity: Number(product.quantity) > 0 ? Math.floor(Number(product.quantity)) : 1,
     });
 
-    // Persist to Firestore
+    // Persist to Firestore (never overwrite existing profile name with 'Unknown User')
     try {
       const userRef = doc(db, 'users', user.uid);
-      await setDoc(userRef, { 
-        cart: newCart,
-        email: user.email || '',
-        name: user.displayName || 'Unknown User'
-      }, { merge: true });
+      const userUpdate = { cart: newCart };
+      if (user.email) userUpdate.email = user.email;
+      if (user.displayName) userUpdate.name = user.displayName;
+      await setDoc(userRef, userUpdate, { merge: true });
     } catch (error) {
       console.error("Error updating cart:", error);
     }

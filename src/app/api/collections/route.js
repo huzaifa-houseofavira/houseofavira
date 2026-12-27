@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 
 export async function GET() {
   try {
@@ -33,6 +34,9 @@ export async function GET() {
 
 export async function POST(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json({ error: 'Admin DB not initialized' }, { status: 500 });
     }
@@ -61,6 +65,9 @@ export async function POST(request) {
 
 export async function PUT(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json({ error: 'Admin DB not initialized' }, { status: 500 });
     }
@@ -88,6 +95,9 @@ export async function PUT(request) {
 
 export async function DELETE(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json({ error: 'Admin DB not initialized' }, { status: 500 });
     }

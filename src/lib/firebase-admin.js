@@ -1,6 +1,7 @@
 import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
+import { getAuth } from 'firebase-admin/auth';
 
 export const BUCKET_NAME = 'houseofavirabyshamhitha.firebasestorage.app';
 
@@ -23,7 +24,7 @@ function initAdmin() {
       });
     } catch (error) {
       console.error('Firebase Admin initialization error:', error.message);
-      return { db: null, bucket: null };
+      return { db: null, bucket: null, auth: null };
     }
   }
 
@@ -35,12 +36,13 @@ function initAdmin() {
       // Ignore if settings already applied
     }
     const bucket = getStorage(app).bucket(BUCKET_NAME);
-    return { db, bucket };
+    const auth = getAuth(app);
+    return { db, bucket, auth };
   } catch (err) {
     console.error('Firebase Admin services initialization error:', err.message);
-    return { db: null, bucket: null };
+    return { db: null, bucket: null, auth: null };
   }
 }
 
-const { db: adminDb, bucket: adminBucket } = initAdmin();
-export { adminDb, adminBucket };
+const { db: adminDb, bucket: adminBucket, auth: adminAuth } = initAdmin();
+export { adminDb, adminBucket, adminAuth };

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   INVOICE_STATUS,
   ORDER_STATUS,
@@ -10,6 +11,9 @@ import { confirmShippingInvoicePayment } from '@/lib/confirm-shipping-payment';
 // GET /api/shipping/invoices/[invoiceId]
 export async function GET(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },
@@ -49,6 +53,9 @@ export async function GET(request, { params }) {
 // PATCH /api/shipping/invoices/[invoiceId]
 export async function PATCH(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },
@@ -176,6 +183,9 @@ export async function PATCH(request, { params }) {
 // DELETE /api/shipping/invoices/[invoiceId]
 export async function DELETE(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },

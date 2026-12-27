@@ -90,23 +90,86 @@ export default function Chatbot() {
     }
   };
 
+  const renderFormattedLine = (line, lineKey) => {
+    const tokenRegex = /(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)*\]"']+|[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9._-]+)/gi;
+    const nodes = [];
+    let lastIndex = 0;
+    let match;
+    let tokenIdx = 0;
+
+    while ((match = tokenRegex.exec(line)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(line.slice(lastIndex, match.index));
+      }
+
+      const token = match[0];
+      const key = `${lineKey}-${tokenIdx++}`;
+
+      if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+        nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+      } else if (token.startsWith('[')) {
+        const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i);
+        if (linkMatch) {
+          nodes.push(
+            <a
+              key={key}
+              href={linkMatch[2]}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-2 font-medium"
+            >
+              {linkMatch[1]}
+            </a>
+          );
+        } else {
+          nodes.push(token);
+        }
+      } else if (/^https?:\/\//i.test(token)) {
+        nodes.push(
+          <a
+            key={key}
+            href={token}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 font-medium"
+          >
+            {token}
+          </a>
+        );
+      } else {
+        nodes.push(
+          <a
+            key={key}
+            href={`mailto:${token}`}
+            className="underline underline-offset-2 font-medium"
+          >
+            {token}
+          </a>
+        );
+      }
+
+      lastIndex = tokenRegex.lastIndex;
+    }
+
+    if (lastIndex < line.length) {
+      nodes.push(line.slice(lastIndex));
+    }
+
+    return nodes;
+  };
+
   const formatMessageContent = (content) => {
-    // Simple formatter to handle bolding, links, and basic line breaks without a heavy markdown parser
-    let formatted = content;
-    
-    // 1. Handle markdown links: [text](url)
-    formatted = formatted.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="text-decoration: underline; text-underline-offset: 2px; font-weight: 500;">$1</a>');
-    
-    // 2. Handle raw URLs that aren't already in an href attribute
-    formatted = formatted.replace(/(^|[^="'])(https?:\/\/[^\s)*\]"']+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer" style="text-decoration: underline; text-underline-offset: 2px; font-weight: 500;">$2</a>');
-    
-    // 3. Handle emails
-    formatted = formatted.replace(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z0-9._-]+)/gi, '<a href="mailto:$1" style="text-decoration: underline; text-underline-offset: 2px; font-weight: 500;">$1</a>');
-    
-    // 4. Handle bolding
-    formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    
-    return <div dangerouslySetInnerHTML={{ __html: formatted.replace(/\n/g, '<br />') }} />;
+    const lines = String(content || '').split('\n');
+    return (
+      <div>
+        {lines.map((line, i) => (
+          <span key={i}>
+            {renderFormattedLine(line, i)}
+            {i < lines.length - 1 && <br />}
+          </span>
+        ))}
+      </div>
+    );
   };
 
   return (

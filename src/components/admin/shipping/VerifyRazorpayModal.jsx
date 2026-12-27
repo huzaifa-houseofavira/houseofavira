@@ -10,6 +10,7 @@ import {
   AlertCircle,
   ExternalLink,
 } from 'lucide-react';
+import { adminFetch } from '@/lib/auth-fetch';
 import { formatCurrency } from '@/lib/shipping-constants';
 
 export default function VerifyRazorpayModal({
@@ -44,7 +45,7 @@ export default function VerifyRazorpayModal({
     setErrorMsg('');
     setSuccessMsg('');
     try {
-      const res = await fetch(`/api/shipping/invoices/${invoice.id}/verify`, {
+      const res = await adminFetch(`/api/shipping/invoices/${invoice.id}/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -77,7 +78,7 @@ export default function VerifyRazorpayModal({
     setLoadingLinks(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/shipping/razorpay-links?paid_only=true');
+      const res = await adminFetch('/api/shipping/razorpay-links?paid_only=true');
       const data = await res.json();
       if (!res.ok) {
         setErrorMsg(data.error || 'Could not load recent Razorpay links');

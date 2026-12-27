@@ -5,6 +5,7 @@ import { Boxes, Search, Loader2, PackageX, Calendar, Users, Scale, ArrowRight, T
 import Link from 'next/link';
 import StatusBadge from '@/components/admin/shipping/StatusBadge';
 import { formatCurrency, isOrderIdMatch } from '@/lib/shipping-constants';
+import { adminFetch } from '@/lib/auth-fetch';
 
 export default function BatchesPage() {
   const [batches, setBatches] = useState([]);
@@ -25,7 +26,7 @@ export default function BatchesPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/shipping/batches');
+      const res = await adminFetch('/api/shipping/batches');
       if (!res.ok) throw new Error('Failed to fetch batches');
       const data = await res.json();
       setBatches(data.batches || []);
@@ -41,7 +42,7 @@ export default function BatchesPage() {
     if (!batchToClose) return;
     setIsClosing(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchToClose.id}`, {
+      const res = await adminFetch(`/api/shipping/batches/${batchToClose.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'CLOSED' })

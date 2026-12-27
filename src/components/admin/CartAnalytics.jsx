@@ -1,5 +1,6 @@
 'use client';
 
+import { adminFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useMemo } from 'react';
 import {
   BarChart3,
@@ -78,7 +79,7 @@ export default function CartAnalytics() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch('/api/admin/analytics', { cache: 'no-store' });
+      const res = await adminFetch('/api/admin/analytics', { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Failed to load analytics');
@@ -289,7 +290,7 @@ export default function CartAnalytics() {
     for (let i = 0; i < usersToSend.length; i++) {
       const user = usersToSend[i];
       try {
-        await fetch('/api/send-custom-mail', {
+        await adminFetch('/api/send-custom-mail', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -320,7 +321,7 @@ export default function CartAnalytics() {
     setSendingIds((prev) => new Set(prev).add(cart.id));
 
     try {
-      const response = await fetch('/api/send-reminder', {
+      const response = await adminFetch('/api/send-reminder', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

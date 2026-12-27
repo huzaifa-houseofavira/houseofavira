@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import { BATCH_STATUS, ORDER_STATUS } from '@/lib/shipping-constants';
 import { FieldValue } from 'firebase-admin/firestore';
 
 // ── GET /api/shipping/batches/[batchId] — Fetch batch with orders and allocations ──
 export async function GET(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },
@@ -65,6 +69,9 @@ export async function GET(request, { params }) {
 // ── PATCH /api/shipping/batches/[batchId] — Update batch fields ──
 export async function PATCH(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },
@@ -138,6 +145,9 @@ export async function PATCH(request, { params }) {
 // ── DELETE /api/shipping/batches/[batchId] — Delete batch if OPEN and no invoices ──
 export async function DELETE(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },

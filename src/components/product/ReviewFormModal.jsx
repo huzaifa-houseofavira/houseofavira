@@ -7,6 +7,7 @@ import { X, Star, UploadCloud, Loader2 } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuthStore } from '@/store/authStore';
+import { getAuthToken } from '@/lib/auth-fetch';
 import { uploadReviewImagesToCloudinary } from '@/app/actions/uploadActions';
 
 export default function ReviewFormModal({ isOpen, onClose, productId, onReviewSubmitted }) {
@@ -56,6 +57,10 @@ export default function ReviewFormModal({ isOpen, onClose, productId, onReviewSu
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!user?.uid) {
+      setError('Please sign in to submit a review.');
+      return;
+    }
     if (rating === 0) {
       setError('Please provide a rating.');
       return;
@@ -71,14 +76,18 @@ export default function ReviewFormModal({ isOpen, onClose, productId, onReviewSu
     try {
       let uploadedImageUrls = [];
 
-      // Upload images using Cloudinary via Server Action
+      // Upload images to Firebase Storage via authenticated Server Action
       if (images.length > 0) {
+        const token = await getAuthToken();
+        if (!token) {
+          throw new Error('Your session expired. Please sign in again.');
+        }
         const formData = new FormData();
         images.forEach(img => formData.append('images', img));
-        const uploadResult = await uploadReviewImagesToCloudinary(formData);
+        const uploadResult = await uploadReviewImagesToCloudinary(formData, token);
         
         if (!uploadResult.success) {
-          throw new Error(uploadResult.error || 'Failed to upload images to Cloudinary');
+          throw new Error(uploadResult.error || 'Failed to upload review images');
         }
         uploadedImageUrls = uploadResult.urls;
       }

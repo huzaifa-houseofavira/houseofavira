@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import { BATCH_STATUS, generateBatchName } from '@/lib/shipping-constants';
 
 // ── GET /api/shipping/batches — List all shipment batches ──
-export async function GET() {
+export async function GET(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },
@@ -38,6 +42,9 @@ export async function GET() {
 // ── POST /api/shipping/batches — Create a new shipment batch ──
 export async function POST(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },

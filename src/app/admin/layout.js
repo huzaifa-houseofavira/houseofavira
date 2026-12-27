@@ -1,20 +1,20 @@
 'use client';
 
 import { useAuthStore } from '@/store/authStore';
+import { isAllowedAdminEmail } from '@/lib/admin-config';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
 export default function AdminLayout({ children }) {
   const { user, role, loading } = useAuthStore();
   const router = useRouter();
-  const allowedEmails = ['huzaifatabish9145@gmail.com', 'houseofavira@gmail.com', 'orders.houseofavira@gmail.com'];
   
   useEffect(() => {
     const checkAccess = async () => {
       if (!loading) {
         if (!user) {
           router.replace('/auth/login?redirect=/admin');
-        } else if (role !== 'admin_owner' && (!user.email || !allowedEmails.includes(user.email.toLowerCase()))) {
+        } else if (role !== 'admin_owner' && !isAllowedAdminEmail(user.email)) {
           router.replace('/');
         }
       }
@@ -22,7 +22,7 @@ export default function AdminLayout({ children }) {
     checkAccess();
   }, [user, role, loading, router]);
 
-  if (loading || !user || (role !== 'admin_owner' && (!user.email || !allowedEmails.includes(user.email.toLowerCase())))) {
+  if (loading || !user || (role !== 'admin_owner' && !isAllowedAdminEmail(user.email))) {
     return <div className="p-12 text-center text-neutral-500 uppercase tracking-widest text-sm">Verifying Access...</div>;
   }
 

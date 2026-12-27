@@ -4,8 +4,9 @@ import { LumaSpin } from '@/components/ui/luma-spin';
 import { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, orderBy, query, deleteDoc, doc } from 'firebase/firestore';
-import { Edit2, PackageX, Loader2, Trash2, Search } from 'lucide-react';
+import { Edit2, PackageX, Trash2, Search } from 'lucide-react';
 import { deleteImageFromCloudinary } from '@/app/actions/uploadActions';
+import { getAuthToken } from '@/lib/auth-fetch';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
 export default function ProductList({ onEdit }) {
@@ -38,12 +39,13 @@ export default function ProductList({ onEdit }) {
       try {
         setProducts(prev => prev.filter(p => p.id !== product.id));
         await deleteDoc(doc(db, 'products', product.id));
+        const token = await getAuthToken();
         if (product.images && product.images.length > 0) {
           for (const imgUrl of product.images) {
-            await deleteImageFromCloudinary(imgUrl).catch(console.error);
+            await deleteImageFromCloudinary(imgUrl, token).catch(console.error);
           }
         } else if (product.imageUrl) {
-          await deleteImageFromCloudinary(product.imageUrl).catch(console.error);
+          await deleteImageFromCloudinary(product.imageUrl, token).catch(console.error);
         }
       } catch (error) {
         console.error("Error deleting product:", error);
@@ -72,7 +74,7 @@ export default function ProductList({ onEdit }) {
       <div className="flex flex-col items-center justify-center py-32 bg-white rounded-2xl border border-[#d2d2d7] shadow-sm">
         <PackageX className="w-12 h-12 text-[#86868b] mb-4" />
         <h3 className="text-lg font-semibold text-black mb-1">No products found</h3>
-        <p className="text-sm text-[#86868b]">You haven't added any products to your store yet.</p>
+        <p className="text-sm text-[#86868b]">You haven&apos;t added any products to your store yet.</p>
       </div>
     );
   }
@@ -180,5 +182,3 @@ export default function ProductList({ onEdit }) {
     </div>
   );
 }
-
-

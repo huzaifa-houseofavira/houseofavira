@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Scale, Search, Loader2, Save, CheckCircle2, PackageX, ChevronRight } from 'lucide-react';
 import StatusBadge from '@/components/admin/shipping/StatusBadge';
 import { formatCurrency, getCurrencyForCountry, matchesOrderSearch } from '@/lib/shipping-constants';
+import { adminFetch } from '@/lib/auth-fetch';
 
 export default function WeightPendingPage() {
   const [orders, setOrders] = useState([]);
@@ -18,7 +19,7 @@ export default function WeightPendingPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/shipping/orders?filter=weight_pending');
+      const res = await adminFetch('/api/shipping/orders?filter=weight_pending');
       if (!res.ok) throw new Error('Failed to fetch orders');
       const data = await res.json();
       setOrders(data.orders || []);
@@ -47,7 +48,7 @@ export default function WeightPendingPage() {
 
     setSavingIds(prev => new Set(prev).add(orderId));
     try {
-      const res = await fetch(`/api/shipping/orders/${orderId}/weight`, {
+      const res = await adminFetch(`/api/shipping/orders/${orderId}/weight`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ estimated_order_weight: weight }),

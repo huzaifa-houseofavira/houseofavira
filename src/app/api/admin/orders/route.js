@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import { getRazorpayClient } from '@/lib/confirm-shipping-payment';
 import { syncPendingOrdersWithRazorpay } from '@/lib/confirm-order-payment';
 import { isOrderProductPaid } from '@/lib/shipping-constants';
@@ -22,6 +23,9 @@ function toMillis(val) {
 
 export async function GET(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { success: false, message: 'Database not connected.' },

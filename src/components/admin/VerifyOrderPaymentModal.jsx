@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
+import { adminFetch } from '@/lib/auth-fetch';
 import { formatCurrency } from '@/lib/shipping-constants';
 
 export default function VerifyOrderPaymentModal({
@@ -43,7 +44,7 @@ export default function VerifyOrderPaymentModal({
     setErrorMsg('');
     setSuccessMsg('');
     try {
-      const res = await fetch(`/api/admin/orders/${order.id}/verify`, {
+      const res = await adminFetch(`/api/admin/orders/${order.id}/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -74,7 +75,7 @@ export default function VerifyOrderPaymentModal({
     setLoadingPayments(true);
     setErrorMsg('');
     try {
-      const res = await fetch(`/api/admin/orders/${order.id}/verify`);
+      const res = await adminFetch(`/api/admin/orders/${order.id}/verify`);
       const data = await res.json();
       if (!res.ok || !data.success) {
         setErrorMsg(data.message || 'Could not load captured Razorpay payments');

@@ -19,6 +19,7 @@ import StatusBadge from '@/components/admin/shipping/StatusBadge';
 import ConfirmModal from '@/components/admin/shipping/ConfirmModal';
 import VerifyRazorpayModal from '@/components/admin/shipping/VerifyRazorpayModal';
 import { formatCurrency, isInvoicePaid, isOrderIdMatch } from '@/lib/shipping-constants';
+import { adminFetch } from '@/lib/auth-fetch';
 
 async function loadInvoicesFromApi({ batchId, sync = false }) {
   const params = new URLSearchParams();
@@ -27,7 +28,7 @@ async function loadInvoicesFromApi({ batchId, sync = false }) {
   const qs = params.toString();
   const url = `/api/shipping/invoices${qs ? `?${qs}` : ''}`;
 
-  const res = await fetch(url);
+  const res = await adminFetch(url);
   if (!res.ok) throw new Error('Failed to fetch invoices');
   return res.json();
 }
@@ -119,7 +120,7 @@ function InvoicesContent() {
   const handleAction = async (invoiceId, action, extraData = {}) => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/invoices/${invoiceId}`, {
+      const res = await adminFetch(`/api/shipping/invoices/${invoiceId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...extraData }),
@@ -138,7 +139,7 @@ function InvoicesContent() {
   const handleDeleteInvoice = async (invoiceId) => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/invoices/${invoiceId}`, {
+      const res = await adminFetch(`/api/shipping/invoices/${invoiceId}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -156,7 +157,7 @@ function InvoicesContent() {
   const handleSendEmail = async (invoiceId) => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/invoices/${invoiceId}/send`, {
+      const res = await adminFetch(`/api/shipping/invoices/${invoiceId}/send`, {
         method: 'POST',
       });
       const data = await res.json();
@@ -189,7 +190,7 @@ function InvoicesContent() {
     for (let i = 0; i < draftInvoices.length; i++) {
       setBulkSendingProgress({ current: i + 1, total: draftInvoices.length });
       try {
-        const res = await fetch(`/api/shipping/invoices/${draftInvoices[i].id}/send`, {
+        const res = await adminFetch(`/api/shipping/invoices/${draftInvoices[i].id}/send`, {
           method: 'POST',
         });
         if (res.ok) {

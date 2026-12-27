@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import { PRODUCT_PAYMENT_STATUS } from '@/lib/shipping-constants';
 
 function normalizeTimestamp(val) {
@@ -18,8 +19,11 @@ function toMillis(val) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-export async function GET() {
+export async function GET(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { success: false, message: 'Database not connected.' },
@@ -31,7 +35,7 @@ export async function GET() {
       adminDb.collection('users').get(),
       adminDb.collection('orders').get(),
       adminDb.collection('products').get(),
-      adminDb.collection('search_analytics').get().catch(() => ({ docs: [] })),
+      adminDb.collection('search_analytics').orderBy('timestamp', 'desc').limit(2000).get().catch(() => ({ docs: [] })),
     ]);
 
     // 1. Product lookup map for category, image, and slug enrichment

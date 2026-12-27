@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   BATCH_STATUS,
   SHIPPING_PAYMENT_STATUS,
@@ -9,6 +10,9 @@ import {
 // ── POST /api/shipping/batches/[batchId]/allocate — Calculate shipping allocation ──
 export async function POST(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },

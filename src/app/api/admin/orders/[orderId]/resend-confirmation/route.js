@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import { sendOrderConfirmationEmail, sendAdminOrderNotificationEmail } from '@/lib/email-service';
 
 export async function POST(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json({ success: false, message: 'Database not initialized.' }, { status: 500 });
     }
@@ -23,8 +27,8 @@ export async function POST(request, { params }) {
 
     const orderData = orderDoc.data();
 
-    if (!orderData.customer_email) {
-      return NextResponse.json({ success: false, message: 'Order has no customer email.' }, { status: 400 });
+    if (!orderData.customer_email || /@manual\.order$/i.test(String(orderData.customer_email).trim())) {
+      return NextResponse.json({ success: false, message: 'Order has no valid customer email address.' }, { status: 400 });
     }
 
     const currencySymbol = '₹';

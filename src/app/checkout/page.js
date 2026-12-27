@@ -19,6 +19,7 @@ import {
   recoverPendingBrowserPayment,
   verifyProductPaymentWithRetry,
 } from '@/lib/verify-payment-client';
+import { getAuthToken } from '@/lib/auth-fetch';
 
 
 
@@ -245,10 +246,16 @@ export default function CheckoutPage() {
     }
 
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (user?.uid) {
+        const token = await getAuthToken().catch(() => null);
+        if (token) headers.Authorization = `Bearer ${token}`;
+      }
+
       // 1. Create order in Firestore
       const response = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           items: cart.map(item => ({ ...item, name: item.title || item.name || 'Unknown Item' })),
           customer_id: user?.uid || null,

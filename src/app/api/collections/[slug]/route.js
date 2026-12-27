@@ -35,10 +35,9 @@ export async function GET(request, { params }) {
     let products = [];
 
     if (productIds.length > 0) {
-      const fetchPromises = productIds.map(id =>
-        adminDb.collection('products').doc(id).get()
-      );
-      const snapshots = await Promise.all(fetchPromises);
+      const uniqueIds = [...new Set(productIds.filter(Boolean))];
+      const refs = uniqueIds.map(id => adminDb.collection('products').doc(id));
+      const snapshots = refs.length > 0 ? await adminDb.getAll(...refs) : [];
 
       products = snapshots
         .filter(doc => doc.exists)

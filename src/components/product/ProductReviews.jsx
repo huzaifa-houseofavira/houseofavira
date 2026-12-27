@@ -7,6 +7,9 @@ import { db, storage } from '@/lib/firebase';
 import { collection, query, where, getDocs, deleteDoc, doc, updateDoc, increment } from 'firebase/firestore';
 import { ref, deleteObject } from 'firebase/storage';
 import { useAuthStore } from '@/store/authStore';
+import { isAllowedAdminEmail } from '@/lib/admin-config';
+import { getAuthToken } from '@/lib/auth-fetch';
+import { deleteReviewWithImages } from '@/app/actions/uploadActions';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import ReviewFormModal from './ReviewFormModal';
 
@@ -56,27 +59,21 @@ export default function ProductReviews({ productId }) {
     if (!window.confirm("Are you sure you want to delete this review?")) return;
     
     try {
-      if (review.imageUrls && review.imageUrls.length > 0) {
-        for (const url of review.imageUrls) {
-          try {
-            const pathRegex = /o\/(.+?)\?alt=/;
-            const match = url.match(pathRegex);
-            if (match && match[1]) {
-              const decodedPath = decodeURIComponent(match[1]);
-              const imageRef = ref(storage, decodedPath);
-              await deleteObject(imageRef);
-            }
-          } catch (e) {
-            console.error("Failed to delete image", e);
-          }
-        }
+      const token = await getAuthToken();
+      if (!token) {
+        alert("Please sign in again to delete your review.");
+        return;
       }
 
-      await deleteDoc(doc(db, 'reviews', review.id));
+      const result = await deleteReviewWithImages(review.id, token);
+      if (!result?.success) {
+        throw new Error(result?.error || "Failed to delete review.");
+      }
+
       setReviews(prev => prev.filter(r => r.id !== review.id));
     } catch (error) {
       console.error("Error deleting review:", error);
-      alert("Failed to delete review.");
+      alert(error.message || "Failed to delete review.");
     }
   };
 
@@ -179,7 +176,7 @@ export default function ProductReviews({ productId }) {
                       <span className="text-sm text-neutral-400 font-medium">
                         {review.createdAt?.toDate ? review.createdAt.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recently'}
                       </span>
-                      {user && user.uid === review.userId && (
+                      {user && (user.uid === review.userId || isAllowedAdminEmail(user.email)) && (
                         <button 
                           onClick={() => handleDeleteReview(review)}
                           className="text-black/30 hover:text-[#8A001A] transition-colors"

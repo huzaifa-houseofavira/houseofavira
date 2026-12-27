@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import StatusBadge from './shipping/StatusBadge';
 import VerifyOrderPaymentModal from './VerifyOrderPaymentModal';
+import { adminFetch } from '@/lib/auth-fetch';
 import Image from 'next/image';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
@@ -115,7 +116,7 @@ export default function OrderManager({ onAddOrder }) {
   const [verifyModalOrder, setVerifyModalOrder] = useState(null);
 
   const loadAdminOrders = useCallback(async ({ sync = false } = {}) => {
-    const res = await fetch(`/api/admin/orders${sync ? '?sync=true' : ''}`, {
+    const res = await adminFetch(`/api/admin/orders${sync ? '?sync=true' : ''}`, {
       cache: 'no-store',
     });
     const data = await res.json();
@@ -208,7 +209,7 @@ export default function OrderManager({ onAddOrder }) {
     try {
       setResendingEmail(orderId);
       setEmailMessage(null);
-      const res = await fetch(`/api/admin/orders/${orderId}/resend-confirmation`, {
+      const res = await adminFetch(`/api/admin/orders/${orderId}/resend-confirmation`, {
         method: 'POST',
       });
       const data = await res.json();

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   ORDER_STATUS,
   PRODUCT_PAYMENT_STATUS,
@@ -26,6 +27,9 @@ function digits10(val) {
 // so admin can match overwritten retry_payment IDs or verify manually.
 export async function GET(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { success: false, message: 'Database not connected.' },
@@ -135,6 +139,9 @@ export async function GET(request, { params }) {
 // - order_... (Razorpay Order ID)
 export async function POST(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { success: false, message: 'Database not connected.' },

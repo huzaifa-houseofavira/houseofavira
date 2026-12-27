@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { verifyRequestUser } from '@/lib/auth-server';
 import Razorpay from 'razorpay';
 import { sanitizeOrderInput } from '@/lib/sanitize';
 import {
@@ -168,10 +169,12 @@ export async function POST(request) {
 
     const securePayableAmount = Math.max(0, secureSubtotal - secureDiscount);
 
+    const verifiedAuthUser = await verifyRequestUser(request);
+
     // ── Build order document ──
     const orderData = {
-      // Customer info
-      customer_id: customer_id || null,
+      // Customer info (only trust customer_id when verified by Firebase Bearer token)
+      customer_id: verifiedAuthUser?.uid || null,
       customer_name,
       customer_email,
       customer_phone: customer_phone || null,

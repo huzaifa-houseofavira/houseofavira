@@ -1,0 +1,82 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email != null &&
+        request.auth.token.email in [
+          'huzaifatabish9145@gmail.com',
+          'houseofavira@gmail.com',
+          'orders.houseofavira@gmail.com'
+        ];
+    }
+
+    // Storefront catalog: public read, admin-only write
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /mobile_banners/{bannerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /banners/{bannerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /coupons/{couponId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Reviews: public read; signed-in author create with matching userId; author/admin update/delete
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+    }
+
+    // User profiles, carts, wishlists, addresses: self-owned, role escalation blocked
+    match /users/{userId} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && (!request.resource.data.keys().hasAny(['role', 'isAdmin', 'admin'])
+            || request.resource.data.role == 'customer');
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'admin'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Write-only client telemetry/consents; admin-only read/manage
+    match /checkout_consents/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /search_analytics/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Collections, Orders, Batches, Allocations, Shipping Invoices, Counters:
+    // Strictly server-only via Firebase Admin SDK (no direct client reads/writes)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

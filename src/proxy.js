@@ -1,19 +1,53 @@
 import { NextResponse } from 'next/server';
 
-// Simple in-memory rate limiting map for serverless edge.
-// Note: This resets on cold starts. For production scale across multiple edge nodes,
-// a Redis-based solution (like Upstash) is recommended.
+// Bounded in-memory rate limiting map for serverless edge/node containers.
+// Note: Resets on cold starts; entries expire cleanly and map size is capped to avoid memory leaks.
 const rateLimit = new Map();
+const MAX_RATE_LIMIT_ENTRIES = 5000;
 
 const LIMITS = {
+  '/api/orders/user': { max: 30, windowMs: 60000 },     // 30 req/min
   '/api/orders': { max: 10, windowMs: 60000 },           // 10 req/min
+  '/api/track-order': { max: 15, windowMs: 60000 },      // 15 req/min
   '/api/contact': { max: 5, windowMs: 60000 },           // 5 req/min
-  '/api/send-reminder': { max: 10, windowMs: 60000 },    // 10 req/min
-  '/api/send-custom-mail': { max: 10, windowMs: 60000 }, // 10 req/min
+  '/api/chatbot': { max: 20, windowMs: 60000 },          // 20 req/min
+  '/api/send-reminder': { max: 30, windowMs: 60000 },    // 30 req/min
+  '/api/send-custom-mail': { max: 60, windowMs: 60000 }, // 60 req/min (bulk admin promo sends)
   '/api/verify-payment': { max: 15, windowMs: 60000 },   // 15 req/min
+  '/api/upload': { max: 60, windowMs: 60000 },           // 60 req/min (product gallery uploads)
+  '/api/admin': { max: 60, windowMs: 60000 },            // 60 req/min
+  '/api/shipping': { max: 60, windowMs: 60000 },         // 60 req/min
   '/api/razorpay/webhook': { max: 1000, windowMs: 60000 },// High limit for webhook
-  'default': { max: 30, windowMs: 60000 }                // 30 req/min for other APIs
+  'default': { max: 40, windowMs: 60000 }                // 40 req/min for other APIs
 };
+
+function getClientIp(request) {
+  const cfIp = request.headers.get('cf-connecting-ip');
+  if (cfIp) return cfIp.trim();
+  const realIp = request.headers.get('x-real-ip');
+  if (realIp) return realIp.trim();
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) return forwarded.split(',')[0].trim();
+  return 'unknown';
+}
+
+function pruneExpiredEntries(now) {
+  for (const [k, rec] of rateLimit.entries()) {
+    if (now > rec.resetTime) {
+      rateLimit.delete(k);
+    }
+  }
+  if (rateLimit.size > MAX_RATE_LIMIT_ENTRIES) {
+    // Evict oldest keys first if still above hard cap
+    const excess = rateLimit.size - MAX_RATE_LIMIT_ENTRIES;
+    let deleted = 0;
+    for (const k of rateLimit.keys()) {
+      rateLimit.delete(k);
+      deleted++;
+      if (deleted >= excess) break;
+    }
+  }
+}
 
 function getRateLimitConfig(pathname) {
   for (const route in LIMITS) {
@@ -40,20 +74,20 @@ export function proxy(request) {
   }
 
   // Rate Limiting for API routes
-  const ip = request.ip || request.headers.get('x-forwarded-for') || 'unknown';
+  const ip = getClientIp(request);
   const config = getRateLimitConfig(pathname);
   
   const key = `${ip}-${pathname}`;
   const now = Date.now();
-  
-  const record = rateLimit.get(key) || { count: 0, resetTime: now + config.windowMs };
-  
-  if (now > record.resetTime) {
-    record.count = 1;
-    record.resetTime = now + config.windowMs;
-  } else {
-    record.count++;
+
+  if (rateLimit.size >= MAX_RATE_LIMIT_ENTRIES) {
+    pruneExpiredEntries(now);
   }
+  
+  const existing = rateLimit.get(key);
+  const record = existing && now <= existing.resetTime
+    ? { count: existing.count + 1, resetTime: existing.resetTime }
+    : { count: 1, resetTime: now + config.windowMs };
   
   rateLimit.set(key, record);
   

@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import { verifyEmailConfig, sendMailMessage, BRAND } from '@/lib/email-service';
+import { requireAdmin } from '@/lib/auth-server';
 
-export async function GET() {
+export async function GET(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     const status = await verifyEmailConfig();
     return NextResponse.json(
       {
@@ -21,6 +25,9 @@ export async function GET() {
 
 export async function POST(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     const body = await request.json().catch(() => ({}));
     const targetEmail = body.to || BRAND.email || 'houseofaviraorders@gmail.com';
     const status = await verifyEmailConfig();

@@ -2,9 +2,13 @@ import { NextResponse } from 'next/server';
 import { sanitizeString, sanitizeEmail, sanitizeHtml } from '@/lib/sanitize';
 import { BRAND, sendMailMessage } from '@/lib/email-service';
 import { escapeHtml } from '@/lib/shipping-bill';
+import { requireAdmin } from '@/lib/auth-server';
 
 export async function POST(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     const rawBody = await request.json();
     const email = sanitizeEmail(rawBody.email);
     const name = sanitizeHtml(sanitizeString(rawBody.name, 100));

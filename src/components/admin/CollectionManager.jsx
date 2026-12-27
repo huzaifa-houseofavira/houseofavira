@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
 import { collection, getDocs, query, orderBy } from 'firebase/firestore';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
+import { adminFetch } from '@/lib/auth-fetch';
 import { Plus, Trash2, Edit2, Loader2, Save, X, Search, CheckSquare, Square, Link as LinkIcon, ExternalLink } from 'lucide-react';
 
 export default function CollectionManager() {
@@ -74,7 +75,7 @@ export default function CollectionManager() {
       };
 
       if (isEditing && currentId) {
-        const res = await fetch('/api/collections', {
+        const res = await adminFetch('/api/collections', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: currentId, ...data }),
@@ -84,7 +85,7 @@ export default function CollectionManager() {
           throw new Error(err.error || 'Failed to update');
         }
       } else {
-        const res = await fetch('/api/collections', {
+        const res = await adminFetch('/api/collections', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
@@ -122,7 +123,7 @@ export default function CollectionManager() {
   const handleDelete = async (id, colTitle) => {
     if (window.confirm(`Are you sure you want to delete collection "${colTitle}"?`)) {
       try {
-        const res = await fetch(`/api/collections?id=${id}`, { method: 'DELETE' });
+        const res = await adminFetch(`/api/collections?id=${id}`, { method: 'DELETE' });
         if (!res.ok) {
           const err = await res.json();
           throw new Error(err.error || 'Failed to delete');

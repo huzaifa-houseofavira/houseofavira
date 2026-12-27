@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   ORDER_STATUS,
   PRODUCT_PAYMENT_STATUS,
@@ -9,6 +10,9 @@ import { generateTempOrderId, reserveNextHoaOrderId } from '@/lib/confirm-order-
 
 export async function POST(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     const orderData = await request.json();
     
     if (!adminDb) {

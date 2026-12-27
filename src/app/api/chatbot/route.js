@@ -11,13 +11,19 @@ export async function POST(req) {
     const body = await req.json();
     const { messages } = body;
 
-    if (!messages || !Array.isArray(messages)) {
+    if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return Response.json({ error: 'Messages array is required' }, { status: 400 });
     }
 
+    // Bound conversation window and message length to protect Gemini API quota from abuse
+    const recentMessages = messages.slice(-16).map((msg) => ({
+      role: msg?.role === 'assistant' ? 'Assistant' : 'User',
+      content: String(msg?.content || '').slice(0, 1500),
+    }));
+
     // Convert message history to a flat string transcript for the Interactions API
-    const input = messages.map(msg => 
-      `${msg.role === 'assistant' ? 'Assistant' : 'User'}: ${msg.content}`
+    const input = recentMessages.map(msg => 
+      `${msg.role}: ${msg.content}`
     ).join('\n\n') + '\n\nAssistant:';
 
     // Start a streaming chat session using the Interactions API

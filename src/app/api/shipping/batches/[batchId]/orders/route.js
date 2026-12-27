@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import { BATCH_STATUS, ORDER_STATUS } from '@/lib/shipping-constants';
 import { FieldValue } from 'firebase-admin/firestore';
 
 // ── POST /api/shipping/batches/[batchId]/orders — Add orders to batch ──
 export async function POST(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },
@@ -152,6 +156,9 @@ export async function POST(request, { params }) {
 // ── DELETE /api/shipping/batches/[batchId]/orders — Remove an order from batch ──
 export async function DELETE(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },

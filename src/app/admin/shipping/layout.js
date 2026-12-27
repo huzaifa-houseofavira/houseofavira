@@ -1,7 +1,9 @@
 'use client';
 
 import { useAuthStore } from '@/store/authStore';
+import { isAllowedAdminEmail } from '@/lib/admin-config';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useEffect } from 'react';
 import ShippingSubNav from '@/components/admin/shipping/ShippingSubNav';
 import { Ship } from 'lucide-react';
@@ -9,14 +11,13 @@ import { Ship } from 'lucide-react';
 export default function ShippingLayout({ children }) {
   const { user, role, loading } = useAuthStore();
   const router = useRouter();
-  const allowedEmails = ['huzaifatabish9145@gmail.com', 'houseofavira@gmail.com', 'orders.houseofavira@gmail.com'];
   
   useEffect(() => {
     const checkAccess = async () => {
       if (!loading) {
         if (!user) {
           router.replace('/auth/login?redirect=/admin/shipping');
-        } else if (role !== 'admin_owner' && !allowedEmails.includes(user.email.toLowerCase())) {
+        } else if (role !== 'admin_owner' && !isAllowedAdminEmail(user.email)) {
           router.replace('/');
         }
       }
@@ -24,7 +25,7 @@ export default function ShippingLayout({ children }) {
     checkAccess();
   }, [user, role, loading, router]);
 
-  if (loading || !user || (role !== 'admin_owner' && !allowedEmails.includes(user.email.toLowerCase()))) {
+  if (loading || !user || (role !== 'admin_owner' && !isAllowedAdminEmail(user.email))) {
     return <div className="p-12 text-center text-neutral-500 uppercase tracking-widest text-sm">Verifying Access...</div>;
   }
 
@@ -41,12 +42,12 @@ export default function ShippingLayout({ children }) {
               </h1>
               <p className="text-sm text-[#86868b] mt-2 tracking-wide">Manage order weights, shipment batches, and shipping invoices.</p>
             </div>
-            <a 
+            <Link 
               href="/admin" 
               className="text-[11px] font-bold uppercase tracking-widest text-[#86868b] hover:text-black transition-colors"
             >
               ← Back to Control Panel
-            </a>
+            </Link>
           </div>
         </div>
 

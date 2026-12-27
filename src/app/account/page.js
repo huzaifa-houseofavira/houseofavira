@@ -9,6 +9,7 @@ import AddressManager from '@/components/profile/AddressManager';
 import { db } from '@/lib/firebase';
 import { collection, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { getStatusColor, ORDER_STATUS_LABELS, formatCurrency } from '@/lib/shipping-constants';
+import { authFetch } from '@/lib/auth-fetch';
 import { trackPurchase } from '@/lib/analytics';
 import {
   checkOrderPaymentStatus,
@@ -53,7 +54,7 @@ export default function AccountPage() {
       try {
         setLoadingOrders(true);
         await recoverPendingBrowserPayment();
-        const res = await fetch(`/api/orders/user?email=${encodeURIComponent(user.email)}`);
+        const res = await authFetch(`/api/orders/user?email=${encodeURIComponent(user.email)}`);
         const data = await res.json();
         
         if (data.success) {
@@ -96,7 +97,7 @@ export default function AccountPage() {
 
   const handleRetryPayment = async (orderId) => {
     try {
-      const res = await fetch('/api/orders/retry-payment', {
+      const res = await authFetch('/api/orders/retry-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId }),

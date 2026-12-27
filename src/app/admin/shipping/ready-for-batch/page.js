@@ -6,6 +6,7 @@ import StatusBadge from '@/components/admin/shipping/StatusBadge';
 import BatchCreateModal from '@/components/admin/shipping/BatchCreateModal';
 import BatchSelectModal from '@/components/admin/shipping/BatchSelectModal';
 import { formatCurrency, getCurrencyForCountry, matchesOrderSearch } from '@/lib/shipping-constants';
+import { adminFetch } from '@/lib/auth-fetch';
 
 export default function ReadyForBatchPage() {
   const [orders, setOrders] = useState([]);
@@ -22,7 +23,7 @@ export default function ReadyForBatchPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/shipping/orders?filter=ready_for_batch');
+      const res = await adminFetch('/api/shipping/orders?filter=ready_for_batch');
       if (!res.ok) throw new Error('Failed to fetch orders');
       const data = await res.json();
       setOrders(data.orders || []);
@@ -36,7 +37,7 @@ export default function ReadyForBatchPage() {
 
   const fetchBatches = async () => {
     try {
-      const res = await fetch('/api/shipping/batches');
+      const res = await adminFetch('/api/shipping/batches');
       if (!res.ok) return;
       const data = await res.json();
       setBatches((data.batches || []).filter(b => b.status === 'OPEN' || b.status === 'WAITING_FINAL_COST'));
@@ -71,7 +72,7 @@ export default function ReadyForBatchPage() {
     setActionLoading(true);
     try {
       // Create batch
-      const createRes = await fetch('/api/shipping/batches', {
+      const createRes = await adminFetch('/api/shipping/batches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ batch_name, notes }),
@@ -80,7 +81,7 @@ export default function ReadyForBatchPage() {
       const { batch } = await createRes.json();
 
       // Add selected orders
-      const addRes = await fetch(`/api/shipping/batches/${batch.id}/orders`, {
+      const addRes = await adminFetch(`/api/shipping/batches/${batch.id}/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ order_ids: Array.from(selectedIds) }),
@@ -102,7 +103,7 @@ export default function ReadyForBatchPage() {
   const handleSelectBatch = async (batchId) => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchId}/orders`, {
+      const res = await adminFetch(`/api/shipping/batches/${batchId}/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ order_ids: Array.from(selectedIds) }),

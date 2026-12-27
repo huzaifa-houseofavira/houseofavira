@@ -1,6 +1,7 @@
 'use server';
 
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdminToken } from '@/lib/auth-server';
 import { revalidatePath } from 'next/cache';
 
 export async function fetchCollections() {
@@ -42,10 +43,9 @@ export async function fetchProductsByIds(productIds) {
   if (!adminDb) throw new Error("Admin DB not initialized");
   if (!productIds || productIds.length === 0) return [];
   
-  // fetch in chunks of 10 if necessary, but we can also just fetch individually since it's the admin SDK
-  // or use 'in' query for chunks of 10
-  const fetchPromises = productIds.map(id => adminDb.collection('products').doc(id).get());
-  const snapshots = await Promise.all(fetchPromises);
+  const uniqueIds = [...new Set(productIds.filter(Boolean))];
+  const refs = uniqueIds.map(id => adminDb.collection('products').doc(id));
+  const snapshots = refs.length > 0 ? await adminDb.getAll(...refs) : [];
   
   return snapshots
     .filter(doc => doc.exists)
@@ -69,7 +69,8 @@ export async function fetchProductsByIds(productIds) {
     });
 }
 
-export async function createCollection(data) {
+export async function createCollection(data, idToken) {
+  await requireAdminToken(idToken);
   if (!adminDb) throw new Error("Admin DB not initialized");
   const ref = await adminDb.collection('collections').add({
     ...data,
@@ -80,7 +81,8 @@ export async function createCollection(data) {
   return ref.id;
 }
 
-export async function updateCollection(id, data) {
+export async function updateCollection(id, data, idToken) {
+  await requireAdminToken(idToken);
   if (!adminDb) throw new Error("Admin DB not initialized");
   await adminDb.collection('collections').doc(id).update({
     ...data,
@@ -90,7 +92,8 @@ export async function updateCollection(id, data) {
   return true;
 }
 
-export async function deleteCollection(id) {
+export async function deleteCollection(id, idToken) {
+  await requireAdminToken(idToken);
   if (!adminDb) throw new Error("Admin DB not initialized");
   await adminDb.collection('collections').doc(id).delete();
   revalidatePath('/admin');

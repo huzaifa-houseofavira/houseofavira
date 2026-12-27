@@ -1,31 +1,28 @@
 import { NextResponse } from 'next/server';
 import { adminBucket, BUCKET_NAME } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
+import { validateImageFile } from '@/lib/upload-validation';
 
 export const maxDuration = 60;
 
 export async function POST(req) {
   try {
+    const authResult = await requireAdmin(req);
+    if (!authResult.ok) return authResult.response;
+
     const formData = await req.formData();
     const file = formData.get('image');
-    if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
-      return NextResponse.json({ success: false, error: "No valid image file provided" }, { status: 400 });
+
+    const validation = await validateImageFile(file);
+    if (!validation.ok) {
+      return NextResponse.json({ success: false, error: validation.error }, { status: 400 });
     }
 
     if (!adminBucket) {
       throw new Error("Firebase Storage bucket is not available");
     }
 
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    if (buffer.length === 0) {
-      return NextResponse.json({ success: false, error: "Empty image buffer" }, { status: 400 });
-    }
-
-    // Determine extension & contentType
-    const originalName = file.name || 'image.webp';
-    const ext = originalName.split('.').pop()?.toLowerCase() || 'webp';
-    const contentType = file.type || (ext === 'webp' ? 'image/webp' : ext === 'png' ? 'image/png' : 'image/jpeg');
+    const { buffer, ext, contentType } = validation;
 
     const timestamp = Date.now();
     const random = Math.random().toString(36).substring(2, 10);

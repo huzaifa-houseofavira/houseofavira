@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import Cropper from 'react-easy-crop';
 import { deleteImageFromCloudinary } from '@/app/actions/uploadActions';
+import { adminFetch, getAuthToken } from '@/lib/auth-fetch';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -135,7 +136,7 @@ async function compressImage(file, maxMB = 0.3) {
 
 async function uploadSingleImageAPI(formData) {
   try {
-    const res = await fetch('/api/upload', {
+    const res = await adminFetch('/api/upload', {
       method: 'POST',
       body: formData
     });
@@ -629,8 +630,9 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
         const originalImages = initialProduct.images || [initialProduct.imageUrl].filter(Boolean);
         const keptUrls = updatedItems.filter(x => x.type === 'existing').map(x => x.src);
         const imagesToDelete = originalImages.filter(img => !keptUrls.includes(img) && !swatchesArray.some(s => s.imageUrl === img));
+        const token = await getAuthToken();
         for (const imgUrl of imagesToDelete) {
-          await deleteImageFromCloudinary(imgUrl).catch(console.error);
+          await deleteImageFromCloudinary(imgUrl, token).catch(console.error);
         }
       }
 
@@ -696,13 +698,13 @@ export default function ProductManager({ initialProduct = null, onSuccess }) {
         }
         await updateDoc(doc(db, 'products', initialProduct.id), cleanProductData);
         invalidateProductsCache();
-        setSuccess('Product successfully updated!'); fetch('/api/revalidate', { method: 'POST', body: JSON.stringify({ path: '/catalogue' }) }).catch(()=>{}); fetch('/api/revalidate', { method: 'POST', body: JSON.stringify({ path: '/product/' + (cleanProductData.slug || initialProduct.slug) }) }).catch(()=>{});
+        setSuccess('Product successfully updated!'); adminFetch('/api/revalidate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: '/catalogue' }) }).catch(()=>{}); adminFetch('/api/revalidate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: '/product/' + (cleanProductData.slug || initialProduct.slug) }) }).catch(()=>{});
       } else {
         cleanProductData.slug = await generateUniqueSlug(name, db);
         cleanProductData.createdAt = serverTimestamp();
         await addDoc(collection(db, 'products'), cleanProductData);
         invalidateProductsCache();
-        setSuccess('Product successfully added!'); fetch('/api/revalidate', { method: 'POST', body: JSON.stringify({ path: '/catalogue' }) }).catch(()=>{}); fetch('/api/revalidate', { method: 'POST', body: JSON.stringify({ path: '/product/' + cleanProductData.slug }) }).catch(()=>{});
+        setSuccess('Product successfully added!'); adminFetch('/api/revalidate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: '/catalogue' }) }).catch(()=>{}); adminFetch('/api/revalidate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: '/product/' + cleanProductData.slug }) }).catch(()=>{});
 
         // Clear form + draft
         clearDraft();

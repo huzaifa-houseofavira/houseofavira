@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   confirmAndAssignOrderId,
   sendConfirmationEmailsForOrder,
@@ -7,6 +8,9 @@ import {
 
 export async function POST(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     const { orderId } = await params;
     const body = await request.json().catch(() => ({}));
     const sendEmail = body.send_email !== false;

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   BATCH_STATUS,
   ORDER_STATUS,
@@ -27,6 +28,9 @@ function resolveBaseUrl(request) {
 // ── POST /api/shipping/batches/[batchId]/generate-invoices — Generate shipping invoices ──
 export async function POST(request, { params }) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     if (!adminDb) {
       return NextResponse.json(
         { error: 'Firebase Admin not initialized' },

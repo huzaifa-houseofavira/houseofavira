@@ -292,15 +292,8 @@ export default function Login() {
     setLoading(true);
     try {
       const userDocRef = doc(db, 'users', googleUser.uid);
-      let role = 'customer';
-      const allowedAdminEmails = [
-        'huzaifatabish9145@gmail.com',
-        'houseofavira@gmail.com',
-        'orders.houseofavira@gmail.com',
-      ];
-      if (allowedAdminEmails.includes(googleUser.email.toLowerCase())) {
-        role = 'admin_owner';
-      }
+      // Admin privileges are verified server-side from Firebase token claims
+      const role = 'customer';
 
       await setDoc(userDocRef, {
         uid: googleUser.uid,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireUser, isAdminClaims } from '@/lib/auth-server';
 import {
   getRazorpayClient,
   syncPendingShippingInvoices,
@@ -13,12 +14,22 @@ import {
 
 export async function GET(request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const email = searchParams.get('email');
+    const authResult = await requireUser(request);
+    if (!authResult.ok) return authResult.response;
 
-    if (!email) {
+    const { searchParams } = new URL(request.url);
+    const requestedEmail = searchParams.get('email')?.trim() || authResult.user.email;
+
+    if (!requestedEmail) {
       return NextResponse.json({ error: 'Email is required' }, { status: 400 });
     }
+
+    const callerEmail = authResult.user.email?.trim().toLowerCase();
+    if (!isAdminClaims(authResult.user) && requestedEmail.toLowerCase() !== callerEmail) {
+      return NextResponse.json({ error: 'Forbidden: Cannot access orders for another user' }, { status: 403 });
+    }
+
+    const email = requestedEmail;
 
     const ordersSnapshot = await adminDb
       .collection('orders')

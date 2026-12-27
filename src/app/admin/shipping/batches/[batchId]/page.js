@@ -10,6 +10,7 @@ import Link from 'next/link';
 import StatusBadge from '@/components/admin/shipping/StatusBadge';
 import ConfirmModal from '@/components/admin/shipping/ConfirmModal';
 import { formatCurrency, getCurrencyForCountry } from '@/lib/shipping-constants';
+import { adminFetch } from '@/lib/auth-fetch';
 
 export default function BatchDetailPage({ params }) {
   const unwrappedParams = use(params);
@@ -45,7 +46,7 @@ export default function BatchDetailPage({ params }) {
   const fetchBatchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchId}`);
+      const res = await adminFetch(`/api/shipping/batches/${batchId}`);
       if (!res.ok) {
         if (res.status === 404) {
           router.push('/admin/shipping/batches');
@@ -67,7 +68,7 @@ export default function BatchDetailPage({ params }) {
     let active = true;
     (async () => {
       try {
-        const res = await fetch(`/api/shipping/batches/${batchId}`);
+        const res = await adminFetch(`/api/shipping/batches/${batchId}`);
         if (!active) return;
         if (!res.ok) {
           if (res.status === 404) {
@@ -105,7 +106,7 @@ export default function BatchDetailPage({ params }) {
 
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchId}`, {
+      const res = await adminFetch(`/api/shipping/batches/${batchId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
@@ -126,7 +127,7 @@ export default function BatchDetailPage({ params }) {
   const handleAllocate = async () => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchId}/allocate`, {
+      const res = await adminFetch(`/api/shipping/batches/${batchId}/allocate`, {
         method: 'POST'
       });
       if (!res.ok) {
@@ -146,7 +147,7 @@ export default function BatchDetailPage({ params }) {
   const handleGenerateInvoices = async () => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchId}/generate-invoices`, {
+      const res = await adminFetch(`/api/shipping/batches/${batchId}/generate-invoices`, {
         method: 'POST'
       });
       if (!res.ok) {
@@ -167,7 +168,7 @@ export default function BatchDetailPage({ params }) {
   const handleRemoveOrder = async (orderId) => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchId}/orders`, {
+      const res = await adminFetch(`/api/shipping/batches/${batchId}/orders`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ order_id: orderId }),
@@ -186,7 +187,7 @@ export default function BatchDetailPage({ params }) {
   const handleDeleteBatch = async () => {
     setActionLoading(true);
     try {
-      const res = await fetch(`/api/shipping/batches/${batchId}`, {
+      const res = await adminFetch(`/api/shipping/batches/${batchId}`, {
         method: 'DELETE'
       });
       if (!res.ok) throw new Error('Failed to delete batch');

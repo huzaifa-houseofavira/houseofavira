@@ -14,6 +14,7 @@ import {
   WEIGHT_STATUS 
 } from '@/lib/shipping-constants';
 import Image from 'next/image';
+import { adminFetch } from '@/lib/auth-fetch';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 
 // Helper to generate IDs
@@ -68,15 +69,20 @@ export default function AddManualOrder({ onSuccess, onCancel }) {
     : allProducts.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase())).slice(0, 5);
 
   const addItem = (product) => {
+    const defaultSize = product.sizes?.length > 0 ? product.sizes[0] : null;
+    const defaultColor = product.swatches?.length > 0 ? product.swatches[0].colorName : null;
     const newItem = {
       id: product.id,
       cartItemId: generateId(),
       name: product.name,
+      title: product.name,
       price: product.price,
       quantity: 1,
       image: product.imageUrl || (product.images && product.images[0]) || '',
-      selectedSize: product.sizes?.length > 0 ? product.sizes[0] : null,
-      selectedColor: product.swatches?.length > 0 ? product.swatches[0].colorName : null,
+      size: defaultSize,
+      color: defaultColor,
+      selectedSize: defaultSize,
+      selectedColor: defaultColor,
       category: product.category,
       weight: product.weight || 0,
       productSizes: product.sizes || [],
@@ -111,7 +117,7 @@ export default function AddManualOrder({ onSuccess, onCancel }) {
       const orderData = {
         // Customer
         customer_name: customer.name,
-        customer_email: customer.email || `${customer.phone}@manual.order`,
+        customer_email: customer.email ? customer.email.trim() : '',
         customer_phone: customer.phone,
         customer_country: address.country,
         instagram: customer.instagram,
@@ -146,7 +152,7 @@ export default function AddManualOrder({ onSuccess, onCancel }) {
         is_manual_order: true
       };
 
-      const res = await fetch('/api/admin/manual-order', {
+      const res = await adminFetch('/api/admin/manual-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(orderData)

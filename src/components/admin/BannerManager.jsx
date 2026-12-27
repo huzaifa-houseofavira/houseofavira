@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { collection, addDoc, getDocs, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { uploadImagesToCloudinary } from '@/app/actions/uploadActions';
+import { getAuthToken } from '@/lib/auth-fetch';
 import { optimizeCloudinaryUrl } from '@/lib/image-optimizer';
 import { Plus, Trash2, Image as ImageIcon, Link as LinkIcon, X, Loader2, GripVertical } from 'lucide-react';
 import Image from 'next/image';
@@ -61,9 +62,10 @@ export default function BannerManager() {
 
     try {
       if (selectedFile) {
+        const token = await getAuthToken();
         const formData = new FormData();
         formData.append('images', selectedFile);
-        const uploadResult = await uploadImagesToCloudinary(formData);
+        const uploadResult = await uploadImagesToCloudinary(formData, token);
         
         if (uploadResult.success && uploadResult.urls.length > 0) {
           imageUrl = uploadResult.urls[0];

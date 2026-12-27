@@ -1,8 +1,27 @@
 import { create } from 'zustand';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, onSnapshot, updateDoc, arrayUnion, arrayRemove, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { trackAddToWishlist } from '@/lib/analytics';
+
+function toCompactWishlistItem(product) {
+  if (!product || !product.id) return null;
+  const primaryImg = product.imageUrl || (Array.isArray(product.images) ? product.images[0] : null) || null;
+  return {
+    id: product.id,
+    slug: product.slug || product.id,
+    name: product.name || product.title || 'Product',
+    title: product.title || product.name || 'Product',
+    price: Number(product.price) || 0,
+    ...(product.compareAtPrice ? { compareAtPrice: Number(product.compareAtPrice) } : {}),
+    imageUrl: primaryImg,
+    images: Array.isArray(product.images) && product.images.length > 0 ? [product.images[0]] : (primaryImg ? [primaryImg] : []),
+    category: product.category || '',
+    badge: product.badge || '',
+    inStock: product.inStock !== false,
+    swatches: Array.isArray(product.swatches) ? product.swatches.slice(0, 5) : [],
+  };
+}
 
 export const useWishlistStore = create((set, get) => ({
   wishlist: [],
@@ -25,7 +44,7 @@ export const useWishlistStore = create((set, get) => ({
           if (docSnap.exists()) {
             const data = docSnap.data();
             set({ 
-              wishlist: data.wishlist || [],
+              wishlist: Array.isArray(data.wishlist) ? data.wishlist : [],
               loading: false
             });
           } else {
@@ -51,40 +70,32 @@ export const useWishlistStore = create((set, get) => ({
       return false; 
     }
 
+    if (!product?.id) return false;
+
     const { wishlist } = get();
-    // We check if the product is already wishlisted by ID
+    // Match by product ID (never fragile full-object equality)
     const isWishlisted = wishlist.some(item => item.id === product.id);
     
-    // Optimistic UI update
+    let nextWishlist;
     if (isWishlisted) {
-      set({ wishlist: wishlist.filter(item => item.id !== product.id) });
+      nextWishlist = wishlist.filter(item => item.id !== product.id);
     } else {
-      set({ wishlist: [...wishlist, product] });
+      const compactItem = toCompactWishlistItem(product);
+      if (!compactItem) return false;
+      nextWishlist = [...wishlist, compactItem];
       trackAddToWishlist(product);
     }
 
-    // Persist to Firestore
+    // Optimistic UI update
+    set({ wishlist: nextWishlist });
+
+    // Persist by replacing normalized array via setDoc(..., { merge: true })
     try {
       const userRef = doc(db, 'users', user.uid);
-      if (isWishlisted) {
-        // We have to remove the exact object that matches.
-        // ArrayRemove requires the exact object to match. We find it first.
-        const itemToRemove = wishlist.find(item => item.id === product.id);
-        if (itemToRemove) {
-          await updateDoc(userRef, {
-            wishlist: arrayRemove(itemToRemove)
-          });
-        }
-      } else {
-        await updateDoc(userRef, {
-          wishlist: arrayUnion(product)
-        });
-      }
+      await setDoc(userRef, { wishlist: nextWishlist }, { merge: true });
     } catch (error) {
       console.error("Error updating wishlist:", error);
-      // Revert optimistic update on failure by re-fetching
-      // (The onSnapshot listener usually fixes it automatically, but just in case)
     }
-    return true; // Success
+    return true;
   }
 }));

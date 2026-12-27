@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireAdmin } from '@/lib/auth-server';
 import {
   extractPaymentLinkPaymentInfo,
   fetchAllRecentPaymentLinks,
@@ -10,6 +11,9 @@ import {
 // payment links already sent to customers.
 export async function GET(request) {
   try {
+    const authResult = await requireAdmin(request);
+    if (!authResult.ok) return authResult.response;
+
     const razorpay = getRazorpayClient();
     if (!razorpay) {
       return NextResponse.json(
