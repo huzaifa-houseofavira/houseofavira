@@ -76,21 +76,34 @@ function InvoicesContent() {
 
   useEffect(() => {
     let cancelled = false;
-    loadInvoicesFromApi({ batchId: initialBatchId, sync: true })
+    loadInvoicesFromApi({ batchId: initialBatchId, sync: false })
       .then((data) => {
         if (cancelled) return;
         setInvoices(data.invoices || []);
-        if (data.syncedCount > 0) {
-          setSyncNotice(
-            `Synced ${data.syncedCount} paid shipping invoice${data.syncedCount === 1 ? '' : 's'} from Razorpay.`
-          );
-        }
+        setLoading(false);
+
+        setSyncing(true);
+        return loadInvoicesFromApi({ batchId: initialBatchId, sync: true })
+          .then((syncData) => {
+            if (cancelled || !syncData) return;
+            setInvoices(syncData.invoices || []);
+            if (syncData.syncedCount > 0) {
+              setSyncNotice(
+                `Synced ${syncData.syncedCount} paid shipping invoice${syncData.syncedCount === 1 ? '' : 's'} from Razorpay.`
+              );
+            }
+          })
+          .catch((syncErr) => {
+            console.warn('Background invoice sync skipped:', syncErr.message);
+          })
+          .finally(() => {
+            if (!cancelled) setSyncing(false);
+          });
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error(err);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
 
     return () => {

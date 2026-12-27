@@ -114,7 +114,7 @@ export default function OrderManager({ onAddOrder }) {
   const [syncNotice, setSyncNotice] = useState('');
   const [verifyModalOrder, setVerifyModalOrder] = useState(null);
 
-  const loadAdminOrders = useCallback(async ({ sync = true } = {}) => {
+  const loadAdminOrders = useCallback(async ({ sync = false } = {}) => {
     const res = await fetch(`/api/admin/orders${sync ? '?sync=true' : ''}`, {
       cache: 'no-store',
     });
@@ -127,24 +127,39 @@ export default function OrderManager({ onAddOrder }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadAdminOrders({ sync: true })
+
+    // 1. Load Firestore orders immediately so the dashboard renders fast without waiting on external sync
+    loadAdminOrders({ sync: false })
       .then((data) => {
         if (cancelled) return;
         setOrders(data.orders || []);
         setError(null);
-        if (data.syncedCount > 0) {
-          setSyncNotice(
-            `Auto-confirmed ${data.syncedCount} paid order${data.syncedCount === 1 ? '' : 's'} from Razorpay.`
-          );
-        }
+        setLoading(false);
+
+        // 2. Non-blocking background Razorpay reconciliation right after orders render
+        setSyncingRazorpay(true);
+        return loadAdminOrders({ sync: true })
+          .then((syncData) => {
+            if (cancelled || !syncData) return;
+            setOrders(syncData.orders || []);
+            if (syncData.syncedCount > 0) {
+              setSyncNotice(
+                `Auto-confirmed ${syncData.syncedCount} paid order${syncData.syncedCount === 1 ? '' : 's'} from Razorpay.`
+              );
+            }
+          })
+          .catch((syncErr) => {
+            console.warn('Background Razorpay sync skipped:', syncErr.message);
+          })
+          .finally(() => {
+            if (!cancelled) setSyncingRazorpay(false);
+          });
       })
       .catch((err) => {
         if (cancelled) return;
         console.error('Failed to fetch admin orders:', err);
         setError(err.message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
 
     return () => {

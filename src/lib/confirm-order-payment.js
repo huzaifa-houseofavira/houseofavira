@@ -295,48 +295,69 @@ export async function findCapturedPaymentForOrderIds(razorpay, rzpOrderIds = [])
  * never lose transactions whose order IDs were overwritten by Retry Payment.
  */
 export async function fetchRecentRazorpayProductRecords(razorpay, { maxPages = 5 } = {}) {
-  if (!razorpay) return { capturedPayments: [], ordersById: new Map(), ordersByReceipt: new Map() };
-
-  const capturedPayments = [];
-  const seenPayIds = new Set();
-
-  for (let page = 0; page < maxPages; page++) {
-    const res = await razorpay.payments.all({ count: 100, skip: page * 100 }).catch(() => null);
-    const items = Array.isArray(res?.items) ? res.items : [];
-    if (items.length === 0) break;
-    for (const p of items) {
-      if (p?.id && !seenPayIds.has(p.id)) {
-        seenPayIds.add(p.id);
-        const desc = String(p.description || '').toLowerCase();
-        if (p.status === 'captured' && !desc.includes('shipping')) {
-          capturedPayments.push(p);
-        }
-      }
-    }
-    if (items.length < 100) break;
+  if (!razorpay) {
+    return {
+      capturedPayments: [],
+      ordersById: new Map(),
+      ordersByReceipt: new Map(),
+      paymentsExhausted: true,
+    };
   }
 
-  const ordersById = new Map();
-  const ordersByReceipt = new Map();
-  for (let page = 0; page < maxPages; page++) {
-    const res = await razorpay.orders.all({ count: 100, skip: page * 100 }).catch(() => null);
-    const items = Array.isArray(res?.items) ? res.items : [];
-    if (items.length === 0) break;
-    for (const o of items) {
-      if (o?.id) {
-        ordersById.set(o.id, o);
-        if (o.receipt && !String(o.receipt).startsWith('SHP-INV-')) {
-          if (!ordersByReceipt.has(o.receipt)) {
-            ordersByReceipt.set(o.receipt, []);
+  const fetchPayments = async () => {
+    const capturedPayments = [];
+    const seenPayIds = new Set();
+    let paymentsExhausted = false;
+
+    for (let page = 0; page < maxPages; page++) {
+      const res = await razorpay.payments.all({ count: 100, skip: page * 100 }).catch(() => null);
+      if (!res) break;
+      const items = Array.isArray(res?.items) ? res.items : [];
+      for (const p of items) {
+        if (p?.id && !seenPayIds.has(p.id)) {
+          seenPayIds.add(p.id);
+          const desc = String(p.description || '').toLowerCase();
+          if (p.status === 'captured' && !desc.includes('shipping')) {
+            capturedPayments.push(p);
           }
-          ordersByReceipt.get(o.receipt).push(o);
         }
       }
+      if (items.length < 100) {
+        paymentsExhausted = true;
+        break;
+      }
     }
-    if (items.length < 100) break;
-  }
+    return { capturedPayments, paymentsExhausted };
+  };
 
-  return { capturedPayments, ordersById, ordersByReceipt };
+  const fetchOrders = async () => {
+    const ordersById = new Map();
+    const ordersByReceipt = new Map();
+
+    for (let page = 0; page < maxPages; page++) {
+      const res = await razorpay.orders.all({ count: 100, skip: page * 100 }).catch(() => null);
+      if (!res) break;
+      const items = Array.isArray(res?.items) ? res.items : [];
+      for (const o of items) {
+        if (o?.id) {
+          ordersById.set(o.id, o);
+          if (o.receipt && !String(o.receipt).startsWith('SHP-INV-')) {
+            if (!ordersByReceipt.has(o.receipt)) {
+              ordersByReceipt.set(o.receipt, []);
+            }
+            ordersByReceipt.get(o.receipt).push(o);
+          }
+        }
+      }
+      if (items.length < 100) break;
+    }
+    return { ordersById, ordersByReceipt };
+  };
+
+  const [{ capturedPayments, paymentsExhausted }, { ordersById, ordersByReceipt }] =
+    await Promise.all([fetchPayments(), fetchOrders()]);
+
+  return { capturedPayments, ordersById, ordersByReceipt, paymentsExhausted };
 }
 
 function normalizePhoneTail(phone) {
@@ -402,7 +423,7 @@ export async function syncPendingOrdersWithRazorpay({
     }
   }
 
-  const { capturedPayments, ordersById, ordersByReceipt } =
+  const { capturedPayments, ordersById, ordersByReceipt, paymentsExhausted } =
     await fetchRecentRazorpayProductRecords(client);
 
   // Exclude shipping-invoice payments identified via Razorpay order receipt
@@ -453,8 +474,9 @@ export async function syncPendingOrdersWithRazorpay({
         }
       }
 
-      // 3. Direct Razorpay fetch fallback for older orders beyond the fetched pages
-      if (!matchedPayment && knownIds.length > 0) {
+      // 3. Direct Razorpay fetch fallback ONLY for targeted single-user checks OR when payment history exceeded 500 records.
+      // Never fire 130+ sequential HTTP requests over abandoned historical drafts during bulk admin sync.
+      if (!matchedPayment && knownIds.length > 0 && (!paymentsExhausted || candidates.length <= 5)) {
         const fetched = await findCapturedPaymentForOrderIds(client, knownIds);
         if (fetched?.paymentEntity) {
           matchedPayment = fetched.paymentEntity;
