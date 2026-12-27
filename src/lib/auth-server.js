@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
-import { adminAuth } from '@/lib/firebase-admin';
 import { isAllowedAdminEmail } from '@/lib/admin-config';
+import { getFirebaseProjectId, verifyIdTokenString } from '@/lib/firebase-jwt';
+
+export { verifyIdTokenString };
 
 /**
  * Extracts a Bearer token from an incoming Request's Authorization header.
@@ -12,22 +14,6 @@ export function extractBearerToken(request) {
     '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   return match ? match[1].trim() : null;
-}
-
-/**
- * Verifies a raw Firebase ID token string.
- * Returns decoded token claims or null if invalid/expired/uninitialized.
- */
-export async function verifyIdTokenString(token) {
-  if (!token || typeof token !== 'string' || !adminAuth) {
-    return null;
-  }
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    return decoded || null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -44,7 +30,7 @@ export async function verifyRequestUser(request) {
  * Requires any authenticated Firebase user on an API Route.
  */
 export async function requireUser(request) {
-  if (!adminAuth) {
+  if (!getFirebaseProjectId()) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -101,7 +87,7 @@ export async function requireAdmin(request) {
  * Requires a valid Firebase ID token inside a Server Action (throws on failure).
  */
 export async function requireUserToken(token) {
-  if (!adminAuth) {
+  if (!getFirebaseProjectId()) {
     throw new Error('Authentication service unavailable');
   }
   const decoded = await verifyIdTokenString(token);
