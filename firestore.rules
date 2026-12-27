@@ -8,16 +8,16 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() &&
-        request.auth.token.email != null &&
-        request.auth.token.email in [
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() in [
           'huzaifatabish9145@gmail.com',
           'houseofavira@gmail.com',
           'orders.houseofavira@gmail.com'
         ];
     }
 
-    // Storefront catalog: public read, admin-only write
+    // --- PRODUCT & STOREFRONT CATALOG ---
     match /products/{productId} {
       allow read: if true;
       allow write: if isAdmin();
@@ -38,22 +38,26 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Reviews: public read; signed-in author create with matching userId; author/admin update/delete
+    // --- PRODUCT REVIEWS ---
+    // Public read; signed-in author create with matching userId; author/admin update/delete only
     match /reviews/{reviewId} {
       allow read: if true;
       allow create: if isSignedIn()
-        && request.resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5;
       allow update, delete: if isAdmin()
         || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
-    // User profiles, carts, wishlists, addresses: self-owned, role escalation blocked
+    // --- USER PROFILES, CARTS, WISHLISTS, ADDRESSES ---
+    // Owner read/write only; blocks client-side privilege/role escalation
     match /users/{userId} {
       allow read: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
       allow create: if isSignedIn()
         && request.auth.uid == userId
-        && (!request.resource.data.keys().hasAny(['role', 'isAdmin', 'admin'])
-            || request.resource.data.role == 'customer');
+        && !request.resource.data.keys().hasAny(['isAdmin', 'admin'])
+        && (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role == 'customer');
       allow update: if isAdmin() || (
         isSignedIn()
         && request.auth.uid == userId
@@ -62,7 +66,8 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Write-only client telemetry/consents; admin-only read/manage
+    // --- CHECKOUT CONSENTS & SEARCH ANALYTICS ---
+    // Client telemetry is write-only (create); only admins can read/manage
     match /checkout_consents/{docId} {
       allow create: if true;
       allow read, update, delete: if isAdmin();
@@ -73,8 +78,33 @@ service cloud.firestore {
       allow read, update, delete: if isAdmin();
     }
 
-    // Collections, Orders, Batches, Allocations, Shipping Invoices, Counters:
-    // Strictly server-only via Firebase Admin SDK (no direct client reads/writes)
+    // --- SERVER-ONLY COLLECTIONS (Admin SDK via verified API routes) ---
+    // Strictly blocks direct browser creates/reads/writes to orders, payments, shipping, collections, counters
+    match /orders/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /collections/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /shipment_batches/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /batch_allocations/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /shipping_invoices/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /counters/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Default deny for any other collection
     match /{document=**} {
       allow read, write: if false;
     }
